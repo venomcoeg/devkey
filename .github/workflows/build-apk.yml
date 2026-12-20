@@ -3,8 +3,13 @@ name: Build dKey APK
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -47,6 +52,22 @@ jobs:
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
+
+      - name: Prepare release APK
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk release/DevKey-debug.apk
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest Debug Build' }}
+          body: |
+            Automated debug APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
+          files: release/DevKey-debug.apk
+          fail_on_unmatched_files: true
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
