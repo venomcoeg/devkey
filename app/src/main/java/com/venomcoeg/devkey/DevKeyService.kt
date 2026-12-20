@@ -1,0 +1,321 @@
+package com.venomcoeg.devkey
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import java.util.Locale
+
+object DevKeyPrefs {
+    const val PREFS_NAME = "devkey_prefs"
+    const val KEY_SHOW_CODING_ROWS = "show_coding_rows"
+}
+
+class DevKeyService : InputMethodService() {
+
+    private enum class ShiftState { OFF, ONCE, LOCK }
+
+    private data class LetterKey(val view: Button, val base: Char)
+
+    private val repeatHandler = Handler(Looper.getMainLooper())
+
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            if (!backspaceRepeating) return
+            deleteBackward()
+            repeatHandler.postDelayed(this, REPEAT_INTERVAL_MS)
+        }
+    }
+
+    private val prefs: SharedPreferences by lazy {
+        applicationContext.getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private lateinit var keyboardRoot: View
+    private lateinit var codingRowsContainer: View
+    private lateinit var toggleCodingButton: Button
+    private lateinit var shiftButton: Button
+    private lateinit var ctrlButton: Button
+
+    private val letterKeys = mutableListOf<LetterKey>()
+
+    private var shiftState = ShiftState.OFF
+    private var ctrlActive = false
+    private var backspaceRepeating = false
+
+    override fun onCreateInputView(): View {
+        val view = layoutInflater.inflate(R.layout.keyboard_view, null)
+        bindKeyboard(view)
+        applyCodingRowsPreference()
+        updateShiftState()
+        updateCtrlState()
+        return view
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        stopBackspaceRepeat()
+        shiftState = ShiftState.OFF
+        ctrlActive = false
+        updateShiftState()
+        updateCtrlState()
+        if (::codingRowsContainer.isInitialized) {
+            applyCodingRowsPreference()
+        }
+    }
+
+    override fun onFinishInput() {
+        stopBackspaceRepeat()
+        super.onFinishInput()
+    }
+
+    override fun onDestroy() {
+        stopBackspaceRepeat()
+        super.onDestroy()
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    private fun bindKeyboard(root: View) {
+        stopBackspaceRepeat()
+        keyboardRoot = root
+        codingRowsContainer = root.findViewById(R.id.coding_rows_container)
+        toggleCodingButton = root.findViewById(R.id.key_toggle_coding)
+        shiftButton = root.findViewById(R.id.key_shift)
+        ctrlButton = root.findViewById(R.id.key_ctrl)
+
+        letterKeys.clear()
+        val keys = mutableListOf<Button>()
+        collectButtons(root, keys)
+
+        for (key in keys) {
+            key.isHapticFeedbackEnabled = true
+            when (key.id) {
+                R.id.key_shift -> key.setOnClickListener { toggleShift() }
+                R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
+                R.id.key_backspace -> Unit
+                R.id.key_escape -> key.setOnClickListener {
+                    sendSpecialKey(KeyEvent.KEYCODE_ESCAPE)
+                }
+                R.id.key_tab -> key.setOnClickListener {
+                    sendSpecialKey(KeyEvent.KEYCODE_TAB)
+                }
+                R.id.key_enter -> key.setOnClickListener {
+                    sendSpecialKey(KeyEvent.KEYCODE_ENTER)
+                }
+                R.id.key_space -> key.setOnClickListener {
+                    onCharacterKey(" ")
+                }
+                R.id.key_toggle_coding -> key.setOnClickListener {
+                    toggleCodingRows()
+                }
+                else -> {
+                    when (key.tag as? String) {
+                        "letter" -> {
+                            val base = key.text.toString().lowercase(Locale.ROOT).firstOrNull()
+                            if (base != null) {
+                                letterKeys.add(LetterKey(key, base))
+                                key.setOnClickListener { onLetterKey(base) }
+                            }
+                        }
+                        "char" -> key.setOnClickListener {
+                            onCharacterKey(key.text.toString())
+                        }
+                    }
+                }
+            }
+
+            if (key.id == R.id.key_backspace) {
+                key.setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            view.isPressed = true
+                            startBackspaceRepeat()
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            view.isPressed = false
+                            stopBackspaceRepeat()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            } else {
+                key.setOnTouchListener { view, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    false
+                }
+            }
+        }
+    }
+
+    private fun collectButtons(view: View, out: MutableList<Button>) {
+        if (view is Button) out.add(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                collectButtons(view.getChildAt(index), out)
+            }
+        }
+    }
+
+    private fun onCharacterKey(text: String) {
+        clearCtrl()
+        val ic = currentInputConnection ?: return
+        ic.commitText(text, 1)
+        clearOneShotShift()
+    }
+
+    private fun onLetterKey(base: Char) {
+        if (ctrlActive) {
+            ctrlActive = false
+            updateCtrlState()
+            sendCtrlLetter(base)
+            return
+        }
+
+        val ic = currentInputConnection ?: return
+        val text = if (shiftState == ShiftState.OFF) {
+            base.lowercaseChar().toString()
+        } else {
+            base.uppercaseChar().toString()
+        }
+        ic.commitText(text, 1)
+
+        if (shiftState == ShiftState.ONCE) {
+            shiftState = ShiftState.OFF
+            updateShiftState()
+        }
+    }
+
+    private fun sendCtrlLetter(letter: Char) {
+        val ic = currentInputConnection ?: return
+        val keyCode = KeyEvent.KEYCODE_A + (letter.uppercaseChar() - 'A')
+        val metaState = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
+        )
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
+        )
+    }
+
+    private fun sendSpecialKey(keyCode: Int) {
+        clearCtrl()
+        clearOneShotShift()
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    private fun deleteBackward() {
+        clearCtrl()
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            ic.deleteSurroundingText(1, 0)
+        }
+    }
+
+    private fun startBackspaceRepeat() {
+        if (backspaceRepeating) return
+        backspaceRepeating = true
+        deleteBackward()
+        repeatHandler.removeCallbacks(repeatRunnable)
+        repeatHandler.postDelayed(repeatRunnable, REPEAT_DELAY_MS)
+    }
+
+    private fun stopBackspaceRepeat() {
+        backspaceRepeating = false
+        repeatHandler.removeCallbacks(repeatRunnable)
+    }
+
+    private fun toggleShift() {
+        shiftState = when (shiftState) {
+            ShiftState.OFF -> ShiftState.ONCE
+            ShiftState.ONCE -> ShiftState.LOCK
+            ShiftState.LOCK -> ShiftState.OFF
+        }
+        updateShiftState()
+    }
+
+    private fun updateShiftState() {
+        if (!::shiftButton.isInitialized) return
+        shiftButton.isSelected = shiftState != ShiftState.OFF
+        shiftButton.text = if (shiftState == ShiftState.LOCK) "⇪" else "⇧"
+        val upper = shiftState != ShiftState.OFF
+        for (key in letterKeys) {
+            key.view.text = if (upper) {
+                key.base.uppercaseChar().toString()
+            } else {
+                key.base.lowercaseChar().toString()
+            }
+        }
+    }
+
+    private fun toggleCtrl() {
+        ctrlActive = !ctrlActive
+        updateCtrlState()
+    }
+
+    private fun updateCtrlState() {
+        if (!::ctrlButton.isInitialized) return
+        ctrlButton.isSelected = ctrlActive
+    }
+
+    private fun clearCtrl() {
+        if (ctrlActive) {
+            ctrlActive = false
+            updateCtrlState()
+        }
+    }
+
+    private fun clearOneShotShift() {
+        if (shiftState == ShiftState.ONCE) {
+            shiftState = ShiftState.OFF
+            updateShiftState()
+        }
+    }
+
+    private fun applyCodingRowsPreference() {
+        val show = prefs.getBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, true)
+        setCodingRowsVisible(show, save = false)
+    }
+
+    private fun toggleCodingRows() {
+        val show = codingRowsContainer.visibility != View.VISIBLE
+        setCodingRowsVisible(show, save = true)
+    }
+
+    private fun setCodingRowsVisible(visible: Boolean, save: Boolean) {
+        codingRowsContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        toggleCodingButton.isSelected = visible
+        if (save) {
+            prefs.edit()
+                .putBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, visible)
+                .apply()
+        }
+        keyboardRoot.post { keyboardRoot.requestLayout() }
+    }
+
+    companion object {
+        private const val REPEAT_DELAY_MS = 400L
+        private const val REPEAT_INTERVAL_MS = 55L
+    }
+}

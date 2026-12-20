@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DevKey" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/devkey_accent</item>
+        <item name="colorPrimaryVariant">@color/devkey_accent_dark</item>
+        <item name="colorOnPrimary">@color/devkey_on_accent</item>
+        <item name="colorSecondary">@color/devkey_accent</item>
+        <item name="colorSecondaryVariant">@color/devkey_accent_dark</item>
+        <item name="colorOnSecondary">@color/devkey_on_accent</item>
+        <item name="colorSurface">@color/devkey_panel</item>
+        <item name="colorOnSurface">@color/devkey_text_primary</item>
+        <item name="android:colorAccent">@color/devkey_accent</item>
+        <item name="android:colorBackground">@color/devkey_background</item>
+        <item name="android:windowBackground">@color/devkey_background</item>
+        <item name="android:statusBarColor">@color/devkey_background</item>
+        <item name="android:navigationBarColor">@color/devkey_background</item>
+        <item name="android:textColorPrimary">@color/devkey_text_primary</item>
+        <item name="android:textColorSecondary">@color/devkey_text_secondary</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

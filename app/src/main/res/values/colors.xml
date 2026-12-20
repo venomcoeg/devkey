@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="devkey_background">#121820</color>
+    <color name="devkey_panel">#1A222C</color>
+    <color name="devkey_panel_stroke">#2A3542</color>
+    <color name="devkey_key">#222B36</color>
+    <color name="devkey_key_pressed">#2E3A48</color>
+    <color name="devkey_accent">#2D6CDF</color>
+    <color name="devkey_accent_dark">#255BC0</color>
+    <color name="devkey_on_accent">#FFFFFF</color>
+    <color name="devkey_text_primary">#E6EDF3</color>
+    <color name="devkey_text_secondary">#8B949E</color>
+    <color name="ic_launcher_background">#121820</color>
+</resources>

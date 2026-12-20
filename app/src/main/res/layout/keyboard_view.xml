@@ -1,0 +1,529 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/keyboard_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/devkey_background"
+    android:hapticFeedbackEnabled="true"
+    android:orientation="vertical"
+    android:padding="4dp">
+
+    <LinearLayout
+        android:id="@+id/coding_rows_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/key_escape"
+                style="@style/Widget.DevKey.ActionKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="Esc" />
+
+            <Button
+                android:id="@+id/key_tab"
+                style="@style/Widget.DevKey.ActionKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="Tab" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="{" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="}" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="[" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="]" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_lt" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_gt" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="(" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text=")" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="/" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_backslash" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="|" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="~" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="`" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_at" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="#" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="$" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_percent" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_ampersand" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="*" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="!" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_question" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text=":" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text=";" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_quote" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="@string/key_apostrophe" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="-" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="_" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="+" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="=" />
+
+            <Button
+                style="@style/Widget.DevKey.SymbolKey"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:tag="char"
+                android:text="^" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="q" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="w" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="e" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="r" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="t" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="y" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="u" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="i" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="o" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="p" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="a" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="s" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="d" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="f" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="g" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="h" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="j" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="k" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="l" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/key_shift"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="1.5"
+            android:text="⇧" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="z" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="x" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="c" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="v" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="b" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="n" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="letter"
+            android:text="m" />
+
+        <Button
+            android:id="@+id/key_backspace"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="1.5"
+            android:text="⌫" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/key_toggle_coding"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="1.3"
+            android:text="@string/key_toggle_coding" />
+
+        <Button
+            android:id="@+id/key_ctrl"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="1.3"
+            android:text="Ctrl" />
+
+        <Button
+            style="@style/Widget.DevKey.SymbolKey"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="," />
+
+        <Button
+            android:id="@+id/key_space"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="4.4"
+            android:text="Space" />
+
+        <Button
+            style="@style/Widget.DevKey.SymbolKey"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="." />
+
+        <Button
+            android:id="@+id/key_enter"
+            style="@style/Widget.DevKey.ActionKey"
+            android:layout_width="0dp"
+            android:layout_weight="1.5"
+            android:text="⏎" />
+    </LinearLayout>
+</LinearLayout>

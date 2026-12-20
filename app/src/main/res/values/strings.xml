@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">dKey</string>
+    <string name="subtype_en_us">English (dKey)</string>
+
+    <string name="key_backslash">\\</string>
+    <string name="key_quote">\"</string>
+    <string name="key_apostrophe">\'</string>
+    <string name="key_at">\@</string>
+    <string name="key_question">\?</string>
+    <string name="key_percent" formatted="false">%</string>
+    <string name="key_lt">&lt;</string>
+    <string name="key_gt">&gt;</string>
+    <string name="key_ampersand">&amp;</string>
+    <string name="key_toggle_coding">&lt;/&gt;</string>
+
+    <string name="main_title">dKey</string>
+    <string name="main_subtitle">Keyboard coding untuk Android</string>
+    <string name="main_instructions">Aktifkan dKey di pengaturan keyboard, lalu pilih dKey sebagai keyboard aktif.</string>
+
+    <string name="btn_enable_keyboard">Aktifkan Keyboard</string>
+    <string name="btn_select_keyboard">Pilih Keyboard</string>
+    <string name="switch_coding_rows">Tampilkan baris simbol secara default</string>
+    <string name="switch_coding_rows_hint">Mengatur visibilitas 3 baris simbol coding. Tombol &lt;/&gt; di keyboard juga bisa menampilkan atau menyembunyikannya.</string>
+
+    <string name="enable_keyboard_fallback_hint">Buka Pengaturan &gt; Sistem &gt; Bahasa &amp; input &gt; Keyboard virtual untuk mengaktifkan dKey.</string>
+</resources>
