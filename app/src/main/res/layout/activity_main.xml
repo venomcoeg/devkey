@@ -67,6 +67,18 @@
                 android:textSize="15sp"
                 app:backgroundTint="@color/devkey_key"
                 app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_hide_icon"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="10dp"
+                android:text="@string/btn_hide_icon"
+                android:textAllCaps="false"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="15sp"
+                app:backgroundTint="@color/devkey_key_pressed"
+                app:cornerRadius="12dp" />
         </LinearLayout>
 
         <LinearLayout

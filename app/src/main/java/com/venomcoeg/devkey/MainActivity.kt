@@ -1,13 +1,16 @@
 package com.venomcoeg.devkey
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.switchmaterial.SwitchMaterial
 
@@ -25,6 +28,7 @@ class MainActivity : AppCompatActivity() {
 
         val enableKeyboardButton = findViewById<Button>(R.id.btn_enable_keyboard)
         val selectKeyboardButton = findViewById<Button>(R.id.btn_select_keyboard)
+        val hideIconButton = findViewById<Button>(R.id.btn_hide_icon)
 
         enableKeyboardButton.setOnClickListener {
             try {
@@ -42,6 +46,17 @@ class MainActivity : AppCompatActivity() {
         selectKeyboardButton.setOnClickListener {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
+        }
+
+        hideIconButton.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.hide_icon_dialog_title)
+                .setMessage(R.string.hide_icon_dialog_message)
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                    hideLauncherIcon()
+                }
+                .show()
         }
 
         switchCodingRows.isChecked = prefs.getBoolean(
@@ -63,5 +78,19 @@ class MainActivity : AppCompatActivity() {
                 switchCodingRows.isChecked = show
             }
         }
+    }
+
+    private fun hideLauncherIcon() {
+        val launcherAlias = ComponentName(packageName, LAUNCHER_ALIAS_NAME)
+        packageManager.setComponentEnabledSetting(
+            launcherAlias,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        finish()
+    }
+
+    companion object {
+        private const val LAUNCHER_ALIAS_NAME = "com.venomcoeg.devkey.MainActivityLauncher"
     }
 }

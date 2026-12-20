@@ -20,6 +20,11 @@
 
     <string name="btn_enable_keyboard">Aktifkan Keyboard</string>
     <string name="btn_select_keyboard">Pilih Keyboard</string>
+    <string name="btn_hide_icon">Sembunyikan Ikon Aplikasi</string>
+    <string name="hide_icon_dialog_title">Sembunyikan ikon aplikasi?</string>
+    <string name="hide_icon_dialog_message">Ikon dKey akan disembunyikan dari launcher dan app drawer. Pengaturan tetap bisa dibuka lewat Pengaturan HP &gt; Keyboard di Layar &gt; dKey.</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Batal</string>
     <string name="switch_coding_rows">Tampilkan baris simbol secara default</string>
     <string name="switch_coding_rows_hint">Mengatur visibilitas 3 baris simbol coding. Tombol &lt;/&gt; di keyboard juga bisa menampilkan atau menyembunyikannya.</string>
 
