@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -14,6 +15,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.GridLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -51,6 +56,8 @@ class DevKeyService : InputMethodService() {
     private lateinit var keyboardRoot: View
     private lateinit var codingRowsContainer: View
     private lateinit var numberRow: View
+    private lateinit var emojiPanel: View
+    private lateinit var emojiGrid: GridLayout
     private lateinit var toggleCodingButton: Button
     private lateinit var shiftButton: Button
     private lateinit var ctrlButton: Button
@@ -58,11 +65,18 @@ class DevKeyService : InputMethodService() {
     private val letterKeys = mutableListOf<LetterKey>()
     private val keyboardRows = mutableListOf<KeyboardRow>()
     private val keyTextMetrics = mutableListOf<KeyTextMetric>()
+    private val normalModeRows = mutableListOf<View>()
+    private val emojiCells = mutableListOf<TextView>()
+
+    private var emojiPanelBaseHeightPx = 0
+    private var emojiCellBaseHeightPx = 0
+    private var currentKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
 
     private var shiftState = ShiftState.OFF
     private var ctrlActive = false
     private var backspaceRepeating = false
     private var isCodingMode = true
+    private var isEmojiPanelVisible = false
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -81,6 +95,9 @@ class DevKeyService : InputMethodService() {
         ctrlActive = false
         updateShiftState()
         updateCtrlState()
+        if (::emojiPanel.isInitialized) {
+            closeEmojiPanel()
+        }
         if (::codingRowsContainer.isInitialized) {
             applyCodingModePreference()
         }
@@ -91,6 +108,9 @@ class DevKeyService : InputMethodService() {
 
     override fun onFinishInput() {
         stopBackspaceRepeat()
+        if (::emojiPanel.isInitialized) {
+            closeEmojiPanel()
+        }
         super.onFinishInput()
     }
 
@@ -106,9 +126,22 @@ class DevKeyService : InputMethodService() {
         keyboardRoot = root
         codingRowsContainer = root.findViewById(R.id.coding_rows_container)
         numberRow = root.findViewById(R.id.number_row)
+        emojiPanel = root.findViewById(R.id.emoji_panel)
+        emojiGrid = root.findViewById(R.id.emoji_grid)
         toggleCodingButton = root.findViewById(R.id.key_toggle_coding)
         shiftButton = root.findViewById(R.id.key_shift)
         ctrlButton = root.findViewById(R.id.key_ctrl)
+
+        normalModeRows.clear()
+        val rootGroup = root as? ViewGroup
+        if (rootGroup != null) {
+            for (index in 0 until rootGroup.childCount) {
+                val child = rootGroup.getChildAt(index)
+                if (child.id != R.id.emoji_panel) {
+                    normalModeRows.add(child)
+                }
+            }
+        }
 
         letterKeys.clear()
         keyboardRows.clear()
@@ -119,13 +152,16 @@ class DevKeyService : InputMethodService() {
             keyTextMetrics.add(KeyTextMetric(key, key.textSize))
         }
         collectKeyboardRows(root)
+        populateEmojiGrid()
 
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
             when (key.id) {
                 R.id.key_shift -> key.setOnClickListener { toggleShift() }
                 R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
-                R.id.key_backspace -> Unit
+                R.id.key_backspace, R.id.emoji_backspace_button -> Unit
+                R.id.emoji_abc_button -> key.setOnClickListener { closeEmojiPanel() }
+                R.id.key_toggle_emoji -> key.setOnClickListener { openEmojiPanel() }
                 R.id.key_escape -> key.setOnClickListener {
                     sendSpecialKey(KeyEvent.KEYCODE_ESCAPE)
                 }
@@ -157,7 +193,7 @@ class DevKeyService : InputMethodService() {
                 }
             }
 
-            if (key.id == R.id.key_backspace) {
+            if (key.id == R.id.key_backspace || key.id == R.id.emoji_backspace_button) {
                 key.setOnTouchListener { view, event ->
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
@@ -183,6 +219,55 @@ class DevKeyService : InputMethodService() {
                 }
             }
         }
+    }
+
+    private fun populateEmojiGrid() {
+        emojiGrid.removeAllViews()
+        emojiCells.clear()
+
+        val density = resources.displayMetrics.density
+        val margin = (EMOJI_CELL_MARGIN_DP * density).roundToInt().coerceAtLeast(0)
+        val textColor = ContextCompat.getColor(this, R.color.devkey_text_primary)
+        emojiPanelBaseHeightPx = (EMOJI_PANEL_BASE_HEIGHT_DP * density).roundToInt()
+        emojiCellBaseHeightPx = (EMOJI_CELL_HEIGHT_DP * density).roundToInt()
+
+        for (emoji in EMOJIS) {
+            val cell = TextView(this).apply {
+                text = emoji
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_TEXT_SIZE_SP)
+                setTextColor(textColor)
+                setBackground(ContextCompat.getDrawable(this@DevKeyService, R.drawable.key_background))
+                isClickable = true
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isHapticFeedbackEnabled = true
+                includeFontPadding = false
+            }
+            val params = GridLayout.LayoutParams().apply {
+                width = 0
+                height = emojiCellBaseHeightPx
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(margin, margin, margin, margin)
+            }
+            cell.layoutParams = params
+            cell.setOnTouchListener { view, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                false
+            }
+            cell.setOnClickListener { commitEmoji(emoji) }
+            emojiGrid.addView(cell)
+            emojiCells.add(cell)
+        }
+    }
+
+    private fun commitEmoji(emoji: String) {
+        clearCtrl()
+        clearOneShotShift()
+        val ic = currentInputConnection ?: return
+        ic.commitText(emoji, 1)
     }
 
     private fun collectButtons(view: View, out: MutableList<Button>) {
@@ -273,9 +358,19 @@ class DevKeyService : InputMethodService() {
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
-        } else {
-            ic.deleteSurroundingText(1, 0)
+            return
         }
+        val before = ic.getTextBeforeCursor(GRAPHEME_LOOKBEHIND_CHARS, 0)?.toString()
+        if (before.isNullOrEmpty()) {
+            ic.deleteSurroundingText(1, 0)
+            return
+        }
+        val iterator = BreakIterator.getCharacterInstance()
+        iterator.setText(before)
+        val end = iterator.last()
+        val start = iterator.previous()
+        val count = (end - start).coerceAtLeast(1)
+        ic.deleteSurroundingText(count, 0)
     }
 
     private fun startBackspaceRepeat() {
@@ -349,8 +444,10 @@ class DevKeyService : InputMethodService() {
 
     private fun setCodingMode(coding: Boolean, save: Boolean) {
         isCodingMode = coding
-        codingRowsContainer.visibility = if (coding) View.VISIBLE else View.GONE
-        numberRow.visibility = if (coding) View.GONE else View.VISIBLE
+        if (!isEmojiPanelVisible) {
+            codingRowsContainer.visibility = if (coding) View.VISIBLE else View.GONE
+            numberRow.visibility = if (coding) View.GONE else View.VISIBLE
+        }
         toggleCodingButton.isSelected = coding
         if (save) {
             prefs.edit()
@@ -358,6 +455,40 @@ class DevKeyService : InputMethodService() {
                 .apply()
         }
         keyboardRoot.post { keyboardRoot.requestLayout() }
+    }
+
+    private fun openEmojiPanel() {
+        if (!::emojiPanel.isInitialized || isEmojiPanelVisible) return
+        clearCtrl()
+        clearOneShotShift()
+        stopBackspaceRepeat()
+        isEmojiPanelVisible = true
+        for (row in normalModeRows) {
+            row.visibility = View.GONE
+        }
+        emojiPanel.visibility = View.VISIBLE
+        applyEmojiScale(currentKeyboardScale)
+        keyboardRoot.post { keyboardRoot.requestLayout() }
+    }
+
+    private fun closeEmojiPanel() {
+        if (!::emojiPanel.isInitialized || !isEmojiPanelVisible) return
+        isEmojiPanelVisible = false
+        emojiPanel.visibility = View.GONE
+        restoreNormalRowsVisibility()
+        keyboardRoot.post { keyboardRoot.requestLayout() }
+    }
+
+    private fun restoreNormalRowsVisibility() {
+        for (row in normalModeRows) {
+            row.visibility = View.VISIBLE
+        }
+        if (::codingRowsContainer.isInitialized) {
+            codingRowsContainer.visibility = if (isCodingMode) View.VISIBLE else View.GONE
+        }
+        if (::numberRow.isInitialized) {
+            numberRow.visibility = if (isCodingMode) View.GONE else View.VISIBLE
+        }
     }
 
     private fun applyKeyboardScalePreference() {
@@ -372,7 +503,7 @@ class DevKeyService : InputMethodService() {
     }
 
     private fun applyKeyboardScale(scale: Float) {
-        if (keyboardRows.isEmpty()) return
+        currentKeyboardScale = scale
         for (row in keyboardRows) {
             val params = row.view.layoutParams
             val newHeight = (row.baseHeightPx * scale).roundToInt().coerceAtLeast(1)
@@ -387,13 +518,64 @@ class DevKeyService : InputMethodService() {
                 metric.baseTextSizePx * scale
             )
         }
+        applyEmojiScale(scale)
         if (::keyboardRoot.isInitialized) {
             keyboardRoot.requestLayout()
+        }
+    }
+
+    private fun applyEmojiScale(scale: Float) {
+        if (::emojiPanel.isInitialized && emojiPanelBaseHeightPx > 0) {
+            val params = emojiPanel.layoutParams
+            val newHeight = (emojiPanelBaseHeightPx * scale).roundToInt().coerceAtLeast(1)
+            if (params.height != newHeight) {
+                params.height = newHeight
+                emojiPanel.layoutParams = params
+            }
+        }
+        if (emojiCellBaseHeightPx <= 0) return
+        val cellHeight = (emojiCellBaseHeightPx * scale).roundToInt().coerceAtLeast(1)
+        for (cell in emojiCells) {
+            cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_TEXT_SIZE_SP * scale)
+            val params = cell.layoutParams
+            if (params.height != cellHeight) {
+                params.height = cellHeight
+                cell.layoutParams = params
+            }
         }
     }
 
     companion object {
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
+        private const val EMOJI_PANEL_BASE_HEIGHT_DP = 260f
+        private const val EMOJI_CELL_HEIGHT_DP = 44f
+        private const val EMOJI_CELL_MARGIN_DP = 2f
+        private const val EMOJI_TEXT_SIZE_SP = 24f
+        private const val GRAPHEME_LOOKBEHIND_CHARS = 64
+
+        private val EMOJIS = arrayOf(
+            // Wajah / ekspresi
+            "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣",
+            "😊", "😇", "🙂", "😉", "😍", "🥰", "😘", "😋",
+            "😜", "🤪", "🤔", "🤩", "😎", "🥳", "😢", "😭",
+            // Tangan / gestur
+            "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "👏",
+            "🙌", "🙏", "💪", "👋", "🤝", "👊", "✊", "🖐️",
+            // Hati / cinta
+            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍",
+            "💔", "💖", "💗", "💕",
+            // Simbol / centang
+            "✅", "❌", "⚠️", "❗", "❓", "⭐", "✨", "💯",
+            "🎉", "🎊", "💡", "🔔", "🔒", "🔥",
+            // Benda / teknologi
+            "📱", "💻", "⌨️", "🖥️", "📷", "🎧", "🎵", "🎮",
+            "🚀", "✈️", "🚗", "🏠", "📚", "📝", "📌", "📎",
+            // Alam / makanan / hewan
+            "☀️", "🌙", "🌟", "🌈", "☁️", "🌧️", "❄️", "⚡",
+            "🌊", "🌸", "🌹", "🌻", "🍀", "🍎", "🍊", "🍋",
+            "🍉", "🍇", "🍓", "🍕", "🍔", "🍟", "🍜", "🍰",
+            "☕", "🍺", "🐶", "🐱", "🐼", "🐧"
+        )
     }
 }

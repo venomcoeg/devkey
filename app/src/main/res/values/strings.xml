@@ -13,6 +13,11 @@
     <string name="key_gt">&gt;</string>
     <string name="key_ampersand">&amp;</string>
     <string name="key_toggle_coding">&lt;/&gt;</string>
+    <string name="key_toggle_emoji">😊</string>
+    <string name="emoji_toggle_description">Buka panel emoji</string>
+    <string name="emoji_panel_title">Emoji</string>
+    <string name="emoji_abc">ABC</string>
+    <string name="emoji_backspace">Backspace</string>
 
     <string name="main_title">dKey</string>
     <string name="main_subtitle">Keyboard coding untuk Android</string>
