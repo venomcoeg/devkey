@@ -26,7 +26,11 @@
     <string name="dialog_ok">OK</string>
     <string name="dialog_cancel">Batal</string>
     <string name="switch_coding_rows">Tampilkan baris simbol secara default</string>
-    <string name="switch_coding_rows_hint">Mengatur visibilitas 3 baris simbol coding. Tombol &lt;/&gt; di keyboard juga bisa menampilkan atau menyembunyikannya.</string>
+    <string name="switch_coding_rows_hint">Mengatur tampilan 3 baris simbol coding. Saat disembunyikan, baris angka 1-0 akan ditampilkan. Tombol &lt;/&gt; di keyboard juga bisa mengubahnya.</string>
+    <string name="keyboard_height_title">Ukuran / Tinggi Keyboard</string>
+    <string name="keyboard_height_default_value" formatted="false">100%</string>
+    <string name="keyboard_height_value">%1$d%%</string>
+    <string name="btn_reset_keyboard_height">Reset Ukuran (100%)</string>
 
     <string name="enable_keyboard_fallback_hint">Buka Pengaturan &gt; Sistem &gt; Bahasa &amp; input &gt; Keyboard virtual untuk mengaktifkan dKey.</string>
 </resources>

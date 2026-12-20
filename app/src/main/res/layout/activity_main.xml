@@ -106,5 +106,60 @@
                 android:textColor="@color/devkey_text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/keyboard_height_title"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_keyboard_height_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/keyboard_height_default_value"
+                    android:textColor="@color/devkey_accent"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekbar_keyboard_height"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:max="55"
+                android:progress="25"
+                android:progressTint="@color/devkey_accent"
+                android:thumbTint="@color/devkey_accent" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_reset_keyboard_height"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:text="@string/btn_reset_keyboard_height"
+                android:textAllCaps="false"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:backgroundTint="@color/devkey_key"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

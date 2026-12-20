@@ -262,6 +262,85 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/number_row"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="1" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="2" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="3" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="4" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="5" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="6" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="7" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="8" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="9" />
+
+        <Button
+            style="@style/Widget.DevKey.Key"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:tag="char"
+            android:text="0" />
+    </LinearLayout>
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="46dp"
         android:baselineAligned="false"

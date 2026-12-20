@@ -6,6 +6,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -14,10 +15,15 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object DevKeyPrefs {
     const val PREFS_NAME = "devkey_prefs"
     const val KEY_SHOW_CODING_ROWS = "show_coding_rows"
+    const val KEY_KEYBOARD_HEIGHT_SCALE = "keyboard_height_scale"
+    const val DEFAULT_KEYBOARD_HEIGHT_SCALE = 1.0f
+    const val MIN_KEYBOARD_HEIGHT_SCALE = 0.75f
+    const val MAX_KEYBOARD_HEIGHT_SCALE = 1.30f
 }
 
 class DevKeyService : InputMethodService() {
@@ -25,6 +31,8 @@ class DevKeyService : InputMethodService() {
     private enum class ShiftState { OFF, ONCE, LOCK }
 
     private data class LetterKey(val view: Button, val base: Char)
+    private data class KeyboardRow(val view: View, val baseHeightPx: Int)
+    private data class KeyTextMetric(val view: Button, val baseTextSizePx: Float)
 
     private val repeatHandler = Handler(Looper.getMainLooper())
 
@@ -42,20 +50,25 @@ class DevKeyService : InputMethodService() {
 
     private lateinit var keyboardRoot: View
     private lateinit var codingRowsContainer: View
+    private lateinit var numberRow: View
     private lateinit var toggleCodingButton: Button
     private lateinit var shiftButton: Button
     private lateinit var ctrlButton: Button
 
     private val letterKeys = mutableListOf<LetterKey>()
+    private val keyboardRows = mutableListOf<KeyboardRow>()
+    private val keyTextMetrics = mutableListOf<KeyTextMetric>()
 
     private var shiftState = ShiftState.OFF
     private var ctrlActive = false
     private var backspaceRepeating = false
+    private var isCodingMode = true
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
         bindKeyboard(view)
-        applyCodingRowsPreference()
+        applyCodingModePreference()
+        applyKeyboardScalePreference()
         updateShiftState()
         updateCtrlState()
         return view
@@ -69,7 +82,10 @@ class DevKeyService : InputMethodService() {
         updateShiftState()
         updateCtrlState()
         if (::codingRowsContainer.isInitialized) {
-            applyCodingRowsPreference()
+            applyCodingModePreference()
+        }
+        if (::keyboardRoot.isInitialized) {
+            applyKeyboardScalePreference()
         }
     }
 
@@ -89,13 +105,20 @@ class DevKeyService : InputMethodService() {
         stopBackspaceRepeat()
         keyboardRoot = root
         codingRowsContainer = root.findViewById(R.id.coding_rows_container)
+        numberRow = root.findViewById(R.id.number_row)
         toggleCodingButton = root.findViewById(R.id.key_toggle_coding)
         shiftButton = root.findViewById(R.id.key_shift)
         ctrlButton = root.findViewById(R.id.key_ctrl)
 
         letterKeys.clear()
+        keyboardRows.clear()
+        keyTextMetrics.clear()
         val keys = mutableListOf<Button>()
         collectButtons(root, keys)
+        for (key in keys) {
+            keyTextMetrics.add(KeyTextMetric(key, key.textSize))
+        }
+        collectKeyboardRows(root)
 
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
@@ -168,6 +191,28 @@ class DevKeyService : InputMethodService() {
             for (index in 0 until view.childCount) {
                 collectButtons(view.getChildAt(index), out)
             }
+        }
+    }
+
+    private fun collectKeyboardRows(view: View) {
+        if (view !is ViewGroup) return
+        if (view.id != R.id.keyboard_root &&
+            view.id != R.id.coding_rows_container &&
+            view.childCount > 0
+        ) {
+            var allButtons = true
+            for (index in 0 until view.childCount) {
+                if (view.getChildAt(index) !is Button) {
+                    allButtons = false
+                    break
+                }
+            }
+            if (allButtons) {
+                keyboardRows.add(KeyboardRow(view, view.layoutParams.height))
+            }
+        }
+        for (index in 0 until view.childCount) {
+            collectKeyboardRows(view.getChildAt(index))
         }
     }
 
@@ -293,25 +338,58 @@ class DevKeyService : InputMethodService() {
         }
     }
 
-    private fun applyCodingRowsPreference() {
-        val show = prefs.getBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, true)
-        setCodingRowsVisible(show, save = false)
+    private fun applyCodingModePreference() {
+        val coding = prefs.getBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, true)
+        setCodingMode(coding, save = false)
     }
 
     private fun toggleCodingRows() {
-        val show = codingRowsContainer.visibility != View.VISIBLE
-        setCodingRowsVisible(show, save = true)
+        setCodingMode(!isCodingMode, save = true)
     }
 
-    private fun setCodingRowsVisible(visible: Boolean, save: Boolean) {
-        codingRowsContainer.visibility = if (visible) View.VISIBLE else View.GONE
-        toggleCodingButton.isSelected = visible
+    private fun setCodingMode(coding: Boolean, save: Boolean) {
+        isCodingMode = coding
+        codingRowsContainer.visibility = if (coding) View.VISIBLE else View.GONE
+        numberRow.visibility = if (coding) View.GONE else View.VISIBLE
+        toggleCodingButton.isSelected = coding
         if (save) {
             prefs.edit()
-                .putBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, visible)
+                .putBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, coding)
                 .apply()
         }
         keyboardRoot.post { keyboardRoot.requestLayout() }
+    }
+
+    private fun applyKeyboardScalePreference() {
+        val scale = prefs.getFloat(
+            DevKeyPrefs.KEY_KEYBOARD_HEIGHT_SCALE,
+            DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
+        ).coerceIn(
+            DevKeyPrefs.MIN_KEYBOARD_HEIGHT_SCALE,
+            DevKeyPrefs.MAX_KEYBOARD_HEIGHT_SCALE
+        )
+        applyKeyboardScale(scale)
+    }
+
+    private fun applyKeyboardScale(scale: Float) {
+        if (keyboardRows.isEmpty()) return
+        for (row in keyboardRows) {
+            val params = row.view.layoutParams
+            val newHeight = (row.baseHeightPx * scale).roundToInt().coerceAtLeast(1)
+            if (params.height != newHeight) {
+                params.height = newHeight
+                row.view.layoutParams = params
+            }
+        }
+        for (metric in keyTextMetrics) {
+            metric.view.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                metric.baseTextSizePx * scale
+            )
+        }
+        if (::keyboardRoot.isInitialized) {
+            keyboardRoot.requestLayout()
+        }
     }
 
     companion object {
