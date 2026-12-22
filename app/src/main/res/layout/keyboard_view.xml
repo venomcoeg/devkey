@@ -49,28 +49,28 @@
                 style="@style/Widget.DevKey.CursorKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="←" />
+                android:text="&#x2190;" />
 
             <Button
                 android:id="@+id/key_cursor_up"
                 style="@style/Widget.DevKey.CursorKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="↑" />
+                android:text="&#x2191;" />
 
             <Button
                 android:id="@+id/key_cursor_down"
                 style="@style/Widget.DevKey.CursorKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="↓" />
+                android:text="&#x2193;" />
 
             <Button
                 android:id="@+id/key_cursor_right"
                 style="@style/Widget.DevKey.CursorKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="→" />
+                android:text="&#x2192;" />
         </LinearLayout>
     </LinearLayout>
 
