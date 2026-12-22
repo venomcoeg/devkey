@@ -67,7 +67,7 @@ class DevKeyService : InputMethodService() {
     private lateinit var keyboardRoot: View
     private lateinit var emojiPanel: View
     private lateinit var emojiGrid: GridLayout
-    private lateinit var shiftButton: Button
+    private lateinit var shiftSelectButton: Button
     private lateinit var ctrlButton: Button
 
     private val letterKeys = mutableListOf<LetterKey>()
@@ -80,7 +80,7 @@ class DevKeyService : InputMethodService() {
     private var emojiCellBaseHeightPx = 0
     private var currentKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
 
-    private var shiftState = ShiftState.OFF
+    private var shiftSelectActive = false
     private var ctrlActive = false
     private var backspaceRepeating = false
     private var isEmojiPanelVisible = false
@@ -93,6 +93,7 @@ class DevKeyService : InputMethodService() {
         bindKeyboard(view)
         applyKeyboardScalePreference()
         updateShiftState()
+        updateShiftSelectState()
         updateCtrlState()
         return view
     }
@@ -102,8 +103,10 @@ class DevKeyService : InputMethodService() {
         stopBackspaceRepeat()
         cancelLongPressSymbol()
         shiftState = ShiftState.OFF
+        shiftSelectActive = false
         ctrlActive = false
         updateShiftState()
+        updateShiftSelectState()
         updateCtrlState()
         if (::emojiPanel.isInitialized) {
             closeEmojiPanel()
@@ -136,7 +139,7 @@ class DevKeyService : InputMethodService() {
         keyboardRoot = root
         emojiPanel = root.findViewById(R.id.emoji_panel)
         emojiGrid = root.findViewById(R.id.emoji_grid)
-        shiftButton = root.findViewById(R.id.key_shift)
+        shiftSelectButton = root.findViewById(R.id.key_shift_select)
         ctrlButton = root.findViewById(R.id.key_ctrl)
 
         normalModeRows.clear()
@@ -164,13 +167,13 @@ class DevKeyService : InputMethodService() {
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
             when (key.id) {
-                R.id.key_shift -> key.setOnClickListener { toggleShift() }
+                R.id.key_shift_select -> key.setOnClickListener { toggleShiftSelect() }
                 R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
                 R.id.key_copy -> bindDownAction(key) {
-                    sendCtrlShortcut(KeyEvent.KEYCODE_C)
+                    performCopy()
                 }
                 R.id.key_paste -> bindDownAction(key) {
-                    sendCtrlShortcut(KeyEvent.KEYCODE_V)
+                    performPaste()
                 }
                 R.id.key_backspace, R.id.emoji_backspace_button -> {
                     key.setOnTouchListener { _, event ->
@@ -255,7 +258,7 @@ class DevKeyService : InputMethodService() {
             btn.isHapticFeedbackEnabled = true
             btn.setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    sendSpecialKey(keyCode)
+                    sendCursorKey(keyCode)
                 }
                 false
             }
@@ -409,27 +412,58 @@ class DevKeyService : InputMethodService() {
         )
     }
 
-    private fun sendCtrlShortcut(keyCode: Int) {
+    private fun performCopy() {
         clearCtrl()
         clearOneShotShift()
-        val ic = currentInputConnection ?: return
-        val now = SystemClock.uptimeMillis()
-        val metaState = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        ic.sendKeyEvent(
-            KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
-        )
-        ic.sendKeyEvent(
-            KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
-        )
+        val ic = currentInputConnection
+        val selectedText = ic?.getSelectedText(0)
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (!selectedText.isNullOrEmpty() && clipboard != null) {
+            try {
+                val clip = android.content.ClipData.newPlainText("dKey", selectedText)
+                clipboard.setPrimaryClip(clip)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        } else {
+            sendCtrlShortcut(KeyEvent.KEYCODE_C)
+        }
     }
 
-    private fun sendSpecialKey(keyCode: Int) {
+    private fun performPaste() {
+        clearCtrl()
+        clearOneShotShift()
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val ic = currentInputConnection
+        if (clipboard != null && ic != null) {
+            try {
+                val clip = clipboard.primaryClip
+                if (clip != null && clip.itemCount > 0) {
+                    val text = clip.getItemAt(0)?.coerceToText(this)?.toString()
+                    if (!text.isNullOrEmpty()) {
+                        ic.commitText(text, 1)
+                        return
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        sendCtrlShortcut(KeyEvent.KEYCODE_V)
+    }
+
+    private fun sendCursorKey(keyCode: Int) {
         clearCtrl()
         clearOneShotShift()
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val metaState = if (shiftSelectActive) {
+            KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        } else {
+            0
+        }
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState))
     }
 
     private fun deleteBackward() {
@@ -466,27 +500,14 @@ class DevKeyService : InputMethodService() {
         repeatHandler.removeCallbacks(repeatRunnable)
     }
 
-    private fun toggleShift() {
-        shiftState = when (shiftState) {
-            ShiftState.OFF -> ShiftState.ONCE
-            ShiftState.ONCE -> ShiftState.LOCK
-            ShiftState.LOCK -> ShiftState.OFF
-        }
-        updateShiftState()
+    private fun toggleShiftSelect() {
+        shiftSelectActive = !shiftSelectActive
+        updateShiftSelectState()
     }
 
-    private fun updateShiftState() {
-        if (!::shiftButton.isInitialized) return
-        shiftButton.isSelected = shiftState != ShiftState.OFF
-        shiftButton.text = if (shiftState == ShiftState.LOCK) "⇪" else "⇧"
-        val upper = shiftState != ShiftState.OFF
-        for (key in letterKeys) {
-            key.view.text = if (upper) {
-                key.base.uppercaseChar().toString()
-            } else {
-                key.base.lowercaseChar().toString()
-            }
-        }
+    private fun updateShiftSelectState() {
+        if (!::shiftSelectButton.isInitialized) return
+        shiftSelectButton.isSelected = shiftSelectActive
     }
 
     private fun toggleCtrl() {
