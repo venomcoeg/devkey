@@ -44,33 +44,41 @@
             android:baselineAligned="false"
             android:orientation="horizontal">
 
-            <Button
+            <ImageButton
                 android:id="@+id/key_cursor_left"
-                style="@style/Widget.DevKey.CursorKey"
+                style="@style/Widget.DevKey.ActionKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="&#x2190;" />
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_arrow_left"
+                android:contentDescription="Left" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/key_cursor_up"
-                style="@style/Widget.DevKey.CursorKey"
+                style="@style/Widget.DevKey.ActionKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="&#x2191;" />
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_arrow_up"
+                android:contentDescription="Up" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/key_cursor_down"
-                style="@style/Widget.DevKey.CursorKey"
+                style="@style/Widget.DevKey.ActionKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="&#x2193;" />
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_arrow_down"
+                android:contentDescription="Down" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/key_cursor_right"
-                style="@style/Widget.DevKey.CursorKey"
+                style="@style/Widget.DevKey.ActionKey"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="&#x2192;" />
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_arrow_right"
+                android:contentDescription="Right" />
         </LinearLayout>
     </LinearLayout>
 
