@@ -116,12 +116,8 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: dKey ${{ github.ref_name }}
           body: |
-            - **Optimasi Responsivitas & Input Latency:** Karakter dieksekusi instan saat `ACTION_DOWN`, menghapus double haptic feedback dan manual `isPressed` agar mengetik terasa jauh lebih cepat.
-            - **Utility & Cursor Bar (Baris 1):** Tombol `Copy` & `Paste` di kiri, serta panah kursor `← ↑ ↓ →` bold (`sans-serif-black`) di kanan.
-            - **Baris Angka Permanen (Baris 2):** Angka `1–0` selalu tampil tanpa toggle hide/show. Tombol `</>` kini langsung mengetik literal `</>`.
-            - **Simbol Coding via Long-Press:** Disatukan ke tombol huruf QWERTY dengan hint kecil di pojok kanan atas (`SymbolHintButton`), mendukung 2 simbol (`Shift + long-press`) untuk pasangan kurung `{}` `[]` `<>` `()`.
-            - **Layout Ramah Jempol:** Koma (`,`) dan titik (`.`) berjejer di kanan `Space`, dengan tinggi tombol dan area sentuh diperbesar.
-            - **Highlight Enter & Backspace:** Warna aksen teal (`#0F9D8A`) dengan teks/ikon putih bold.
+            - **Signed Release APK:** Migrasi ke Signed Release APK dengan keystore tetap, sehingga update ke depannya bisa langsung ditimpa tanpa perlu uninstall.
+            - **Seluruh Pembaruan v1.1.0:** Respons instan (`ACTION_DOWN`), Utility & Cursor Bar (`Copy`/`Paste` + panah **bold**), baris angka `1–0` permanen, simbol coding via *long-press*, koma & titik di kanan `Space`, ukuran ramah jempol, serta aksen teal pada **Enter** & **Backspace**.
 
             Signed release APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
           files: release/DevKey-release.apk
