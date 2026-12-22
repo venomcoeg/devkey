@@ -67,6 +67,7 @@ class DevKeyService : InputMethodService() {
     private lateinit var keyboardRoot: View
     private lateinit var emojiPanel: View
     private lateinit var emojiGrid: GridLayout
+    private lateinit var shiftButton: Button
     private lateinit var shiftSelectButton: Button
     private lateinit var ctrlButton: Button
 
@@ -80,6 +81,7 @@ class DevKeyService : InputMethodService() {
     private var emojiCellBaseHeightPx = 0
     private var currentKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
 
+    private var shiftState = ShiftState.OFF
     private var shiftSelectActive = false
     private var ctrlActive = false
     private var backspaceRepeating = false
@@ -139,6 +141,7 @@ class DevKeyService : InputMethodService() {
         keyboardRoot = root
         emojiPanel = root.findViewById(R.id.emoji_panel)
         emojiGrid = root.findViewById(R.id.emoji_grid)
+        shiftButton = root.findViewById(R.id.key_shift)
         shiftSelectButton = root.findViewById(R.id.key_shift_select)
         ctrlButton = root.findViewById(R.id.key_ctrl)
 
@@ -412,6 +415,28 @@ class DevKeyService : InputMethodService() {
         )
     }
 
+    private fun sendCtrlShortcut(keyCode: Int) {
+        clearCtrl()
+        clearOneShotShift()
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val metaState = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
+        )
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
+        )
+    }
+
+    private fun sendSpecialKey(keyCode: Int) {
+        clearCtrl()
+        clearOneShotShift()
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
     private fun performCopy() {
         clearCtrl()
         clearOneShotShift()
