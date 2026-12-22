@@ -68,6 +68,24 @@ jobs:
           fi
           echo "Decoded release keystore to $KEYSTORE_PATH"
 
+      - name: Verify release keystore
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/dkey-release.jks"
+          if [ -s "$KEYSTORE_PATH" ]; then
+            echo "Keystore size: $(stat -c%s "$KEYSTORE_PATH") bytes"
+            echo "Keystore header: $(od -An -tx1 -N8 "$KEYSTORE_PATH" | tr -d ' \n')"
+            if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "${ANDROID_KEYSTORE_PASSWORD:-}" >/dev/null 2>&1; then
+              echo "::error::Decoded keystore is invalid or cannot be opened with ANDROID_KEYSTORE_PASSWORD." >&2
+              keytool -list -keystore "$KEYSTORE_PATH" -storepass "${ANDROID_KEYSTORE_PASSWORD:-}" 2>&1 || true
+              exit 1
+            fi
+            echo "Decoded keystore opened successfully."
+          fi
+
       - name: Validate release signing secrets
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
