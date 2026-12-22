@@ -66,7 +66,7 @@ jobs:
             echo "::error::Failed to decode ANDROID_KEYSTORE_BASE64 into $KEYSTORE_PATH" >&2
             exit 1
           fi
-          echo "Decoded release keystore to $KEYSTORE_PATH"
+          echo "Base64 secret length: ${#ANDROID_KEYSTORE_BASE64}; decoded keystore size: $(stat -c%s "$KEYSTORE_PATH") bytes"
 
       - name: Verify release keystore
         env:
