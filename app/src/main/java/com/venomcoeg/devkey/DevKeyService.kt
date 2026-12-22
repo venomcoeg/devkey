@@ -172,29 +172,6 @@ class DevKeyService : InputMethodService() {
                 R.id.key_paste -> bindDownAction(key) {
                     sendCtrlShortcut(KeyEvent.KEYCODE_V)
                 }
-        val cursorButtons = listOf(
-            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_left),
-            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_up),
-            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_down),
-            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_right)
-        )
-        val cursorActions = listOf(
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_RIGHT
-        )
-        for (i in cursorButtons.indices) {
-            val btn = cursorButtons[i]
-            val keyCode = cursorActions[i]
-            btn.isHapticFeedbackEnabled = true
-            btn.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    sendSpecialKey(keyCode)
-                }
-                false
-            }
-        }
                 R.id.key_backspace, R.id.emoji_backspace_button -> {
                     key.setOnTouchListener { _, event ->
                         when (event.actionMasked) {
@@ -257,6 +234,30 @@ class DevKeyService : InputMethodService() {
                         }
                     }
                 }
+            }
+        }
+
+        val cursorButtons = listOf(
+            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_left),
+            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_up),
+            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_down),
+            root.findViewById<android.widget.ImageButton>(R.id.key_cursor_right)
+        )
+        val cursorActions = listOf(
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_RIGHT
+        )
+        for (i in cursorButtons.indices) {
+            val btn = cursorButtons[i]
+            val keyCode = cursorActions[i]
+            btn.isHapticFeedbackEnabled = true
+            btn.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    sendSpecialKey(keyCode)
+                }
+                false
             }
         }
     }
