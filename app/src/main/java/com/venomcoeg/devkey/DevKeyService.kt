@@ -525,6 +525,20 @@ class DevKeyService : InputMethodService() {
         repeatHandler.removeCallbacks(repeatRunnable)
     }
 
+    private fun updateShiftState() {
+        if (!::shiftButton.isInitialized) return
+        shiftButton.isSelected = shiftState != ShiftState.OFF
+        shiftButton.text = if (shiftState == ShiftState.LOCK) "⇪" else "⇧"
+        val upper = shiftState != ShiftState.OFF
+        for (key in letterKeys) {
+            key.view.text = if (upper) {
+                key.base.uppercaseChar().toString()
+            } else {
+                key.base.lowercaseChar().toString()
+            }
+        }
+    }
+
     private fun toggleShiftSelect() {
         shiftSelectActive = !shiftSelectActive
         updateShiftSelectState()
