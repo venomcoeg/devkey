@@ -50,20 +50,71 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/dkey-release.jks"
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not available in this run; release build will fall back to debug signing."
+            rm -f "$KEYSTORE_PATH"
+            exit 0
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Failed to decode ANDROID_KEYSTORE_BASE64 into $KEYSTORE_PATH" >&2
+            exit 1
+          fi
+          echo "Decoded release keystore to $KEYSTORE_PATH"
+
+      - name: Validate release signing secrets
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          if [ ! -s "$GITHUB_WORKSPACE/dkey-release.jks" ]; then
+            missing+=("ANDROID_KEYSTORE_BASE64")
+          fi
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            missing+=("ANDROID_KEYSTORE_PASSWORD")
+          fi
+          if [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
+            missing+=("ANDROID_KEY_ALIAS")
+          fi
+          if [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            missing+=("ANDROID_KEY_PASSWORD")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+              echo "::error::Cannot build signed release APK; missing signing secrets: ${missing[*]}" >&2
+              exit 1
+            fi
+            echo "::warning::Missing signing secrets (${missing[*]}); non-release build will fall back to debug signing."
+          fi
+
+      - name: Build release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/dkey-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Prepare release APK
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk release/DevKey-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk release/DevKey-release.apk
 
-      - name: Publish APK to GitHub Releases
-        if: github.event_name != 'pull_request'
+      - name: Publish release APK to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest Debug Build' }}
+          tag_name: ${{ github.ref_name }}
+          name: dKey ${{ github.ref_name }}
           body: |
             - **Optimasi Responsivitas & Input Latency:** Karakter dieksekusi instan saat `ACTION_DOWN`, menghapus double haptic feedback dan manual `isPressed` agar mengetik terasa jauh lebih cepat.
             - **Utility & Cursor Bar (Baris 1):** Tombol `Copy` & `Paste` di kiri, serta panah kursor `← ↑ ↓ →` bold (`sans-serif-black`) di kanan.
@@ -72,13 +123,13 @@ jobs:
             - **Layout Ramah Jempol:** Koma (`,`) dan titik (`.`) berjejer di kanan `Space`, dengan tinggi tombol dan area sentuh diperbesar.
             - **Highlight Enter & Backspace:** Warna aksen teal (`#0F9D8A`) dengan teks/ikon putih bold.
 
-            Automated debug APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
-          files: release/DevKey-debug.apk
+            Signed release APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
+          files: release/DevKey-release.apk
           fail_on_unmatched_files: true
 
-      - name: Upload debug APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug.apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
