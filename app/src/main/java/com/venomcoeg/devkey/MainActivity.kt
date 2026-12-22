@@ -14,13 +14,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var switchCodingRows: SwitchMaterial
     private lateinit var seekBarKeyboardHeight: SeekBar
     private lateinit var textKeyboardHeightValue: TextView
 
@@ -29,7 +27,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         prefs = getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
-        switchCodingRows = findViewById(R.id.switch_coding_rows)
         seekBarKeyboardHeight = findViewById(R.id.seekbar_keyboard_height)
         textKeyboardHeightValue = findViewById(R.id.tv_keyboard_height_value)
 
@@ -65,16 +62,6 @@ class MainActivity : AppCompatActivity() {
                     hideLauncherIcon()
                 }
                 .show()
-        }
-
-        switchCodingRows.isChecked = prefs.getBoolean(
-            DevKeyPrefs.KEY_SHOW_CODING_ROWS,
-            true
-        )
-        switchCodingRows.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit()
-                .putBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, isChecked)
-                .apply()
         }
 
         setupKeyboardHeightControl(resetHeightButton)
@@ -133,16 +120,6 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putFloat(DevKeyPrefs.KEY_KEYBOARD_HEIGHT_SCALE, scale)
             .apply()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::switchCodingRows.isInitialized) {
-            val show = prefs.getBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, true)
-            if (switchCodingRows.isChecked != show) {
-                switchCodingRows.isChecked = show
-            }
-        }
     }
 
     private fun hideLauncherIcon() {

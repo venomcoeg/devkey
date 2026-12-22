@@ -7,8 +7,11 @@
     <color name="devkey_key_pressed">#2E3A48</color>
     <color name="devkey_accent">#2D6CDF</color>
     <color name="devkey_accent_dark">#255BC0</color>
+    <color name="devkey_accent_action">#0F9D8A</color>
+    <color name="devkey_accent_action_pressed">#0B7F70</color>
     <color name="devkey_on_accent">#FFFFFF</color>
     <color name="devkey_text_primary">#E6EDF3</color>
     <color name="devkey_text_secondary">#8B949E</color>
+    <color name="devkey_symbol_hint">#7FA7E8</color>
     <color name="ic_launcher_background">#121820</color>
 </resources>

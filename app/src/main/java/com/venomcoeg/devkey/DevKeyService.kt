@@ -24,7 +24,6 @@ import kotlin.math.roundToInt
 
 object DevKeyPrefs {
     const val PREFS_NAME = "devkey_prefs"
-    const val KEY_SHOW_CODING_ROWS = "show_coding_rows"
     const val KEY_KEYBOARD_HEIGHT_SCALE = "keyboard_height_scale"
     const val DEFAULT_KEYBOARD_HEIGHT_SCALE = 1.0f
     const val MIN_KEYBOARD_HEIGHT_SCALE = 0.75f
@@ -40,6 +39,7 @@ class DevKeyService : InputMethodService() {
     private data class KeyTextMetric(val view: Button, val baseTextSizePx: Float)
 
     private val repeatHandler = Handler(Looper.getMainLooper())
+    private val longPressHandler = Handler(Looper.getMainLooper())
 
     private val repeatRunnable = object : Runnable {
         override fun run() {
@@ -49,16 +49,24 @@ class DevKeyService : InputMethodService() {
         }
     }
 
+    private val longPressRunnable = object : Runnable {
+        override fun run() {
+            val symbol = pendingLongPressSymbol ?: return
+            val view = pendingLongPressView
+            pendingLongPressSymbol = null
+            pendingLongPressView = null
+            commitLongPressSymbol(symbol)
+            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
     private val prefs: SharedPreferences by lazy {
         applicationContext.getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     private lateinit var keyboardRoot: View
-    private lateinit var codingRowsContainer: View
-    private lateinit var numberRow: View
     private lateinit var emojiPanel: View
     private lateinit var emojiGrid: GridLayout
-    private lateinit var toggleCodingButton: Button
     private lateinit var shiftButton: Button
     private lateinit var ctrlButton: Button
 
@@ -75,13 +83,14 @@ class DevKeyService : InputMethodService() {
     private var shiftState = ShiftState.OFF
     private var ctrlActive = false
     private var backspaceRepeating = false
-    private var isCodingMode = true
     private var isEmojiPanelVisible = false
+
+    private var pendingLongPressSymbol: String? = null
+    private var pendingLongPressView: View? = null
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
         bindKeyboard(view)
-        applyCodingModePreference()
         applyKeyboardScalePreference()
         updateShiftState()
         updateCtrlState()
@@ -91,15 +100,13 @@ class DevKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         stopBackspaceRepeat()
+        cancelLongPressSymbol()
         shiftState = ShiftState.OFF
         ctrlActive = false
         updateShiftState()
         updateCtrlState()
         if (::emojiPanel.isInitialized) {
             closeEmojiPanel()
-        }
-        if (::codingRowsContainer.isInitialized) {
-            applyCodingModePreference()
         }
         if (::keyboardRoot.isInitialized) {
             applyKeyboardScalePreference()
@@ -108,6 +115,7 @@ class DevKeyService : InputMethodService() {
 
     override fun onFinishInput() {
         stopBackspaceRepeat()
+        cancelLongPressSymbol()
         if (::emojiPanel.isInitialized) {
             closeEmojiPanel()
         }
@@ -116,6 +124,7 @@ class DevKeyService : InputMethodService() {
 
     override fun onDestroy() {
         stopBackspaceRepeat()
+        cancelLongPressSymbol()
         super.onDestroy()
     }
 
@@ -123,12 +132,10 @@ class DevKeyService : InputMethodService() {
 
     private fun bindKeyboard(root: View) {
         stopBackspaceRepeat()
+        cancelLongPressSymbol()
         keyboardRoot = root
-        codingRowsContainer = root.findViewById(R.id.coding_rows_container)
-        numberRow = root.findViewById(R.id.number_row)
         emojiPanel = root.findViewById(R.id.emoji_panel)
         emojiGrid = root.findViewById(R.id.emoji_grid)
-        toggleCodingButton = root.findViewById(R.id.key_toggle_coding)
         shiftButton = root.findViewById(R.id.key_shift)
         ctrlButton = root.findViewById(R.id.key_ctrl)
 
@@ -159,23 +166,49 @@ class DevKeyService : InputMethodService() {
             when (key.id) {
                 R.id.key_shift -> key.setOnClickListener { toggleShift() }
                 R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
-                R.id.key_backspace, R.id.emoji_backspace_button -> Unit
+                R.id.key_copy -> bindDownAction(key) {
+                    sendCtrlShortcut(KeyEvent.KEYCODE_C)
+                }
+                R.id.key_paste -> bindDownAction(key) {
+                    sendCtrlShortcut(KeyEvent.KEYCODE_V)
+                }
+                R.id.key_cursor_left -> bindDownAction(key) {
+                    sendSpecialKey(KeyEvent.KEYCODE_DPAD_LEFT)
+                }
+                R.id.key_cursor_up -> bindDownAction(key) {
+                    sendSpecialKey(KeyEvent.KEYCODE_DPAD_UP)
+                }
+                R.id.key_cursor_down -> bindDownAction(key) {
+                    sendSpecialKey(KeyEvent.KEYCODE_DPAD_DOWN)
+                }
+                R.id.key_cursor_right -> bindDownAction(key) {
+                    sendSpecialKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+                }
+                R.id.key_backspace, R.id.emoji_backspace_button -> {
+                    key.setOnTouchListener { _, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                startBackspaceRepeat()
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                stopBackspaceRepeat()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                }
                 R.id.emoji_abc_button -> key.setOnClickListener { closeEmojiPanel() }
                 R.id.key_toggle_emoji -> key.setOnClickListener { openEmojiPanel() }
-                R.id.key_escape -> key.setOnClickListener {
-                    sendSpecialKey(KeyEvent.KEYCODE_ESCAPE)
-                }
-                R.id.key_tab -> key.setOnClickListener {
-                    sendSpecialKey(KeyEvent.KEYCODE_TAB)
-                }
                 R.id.key_enter -> key.setOnClickListener {
                     sendSpecialKey(KeyEvent.KEYCODE_ENTER)
                 }
-                R.id.key_space -> key.setOnClickListener {
-                    onCharacterKey(" ")
-                }
-                R.id.key_toggle_coding -> key.setOnClickListener {
-                    toggleCodingRows()
+                R.id.key_space -> key.setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        onCharacterKey(" ")
+                    }
+                    false
                 }
                 else -> {
                     when (key.tag as? String) {
@@ -183,41 +216,46 @@ class DevKeyService : InputMethodService() {
                             val base = key.text.toString().lowercase(Locale.ROOT).firstOrNull()
                             if (base != null) {
                                 letterKeys.add(LetterKey(key, base))
-                                key.setOnClickListener { onLetterKey(base) }
+                                if (key is SymbolHintButton) {
+                                    key.hintText = LETTER_SYMBOLS[base] ?: ""
+                                }
+                                key.isLongClickable = false
+                                key.setOnTouchListener { view, event ->
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN -> {
+                                            cancelLongPressSymbol()
+                                            val useSecondary = shiftState != ShiftState.OFF
+                                            val symbol = symbolForLetter(base, useSecondary)
+                                            if (onLetterKey(base) && symbol != null) {
+                                                scheduleLongPressSymbol(view, symbol)
+                                            }
+                                        }
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            cancelLongPressSymbol()
+                                        }
+                                    }
+                                    false
+                                }
                             }
                         }
-                        "char" -> key.setOnClickListener {
-                            onCharacterKey(key.text.toString())
+                        "char" -> key.setOnTouchListener { _, event ->
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                onCharacterKey(key.text.toString())
+                            }
+                            false
                         }
                     }
                 }
             }
+        }
+    }
 
-            if (key.id == R.id.key_backspace || key.id == R.id.emoji_backspace_button) {
-                key.setOnTouchListener { view, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            view.isPressed = true
-                            startBackspaceRepeat()
-                            true
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            view.isPressed = false
-                            stopBackspaceRepeat()
-                            true
-                        }
-                        else -> false
-                    }
-                }
-            } else {
-                key.setOnTouchListener { view, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-                    false
-                }
+    private fun bindDownAction(key: Button, action: () -> Unit) {
+        key.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                action()
             }
+            false
         }
     }
 
@@ -251,12 +289,7 @@ class DevKeyService : InputMethodService() {
                 setMargins(margin, margin, margin, margin)
             }
             cell.layoutParams = params
-            cell.setOnTouchListener { view, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                }
-                false
-            }
+            cell.setOnTouchListener { _, _ -> false }
             cell.setOnClickListener { commitEmoji(emoji) }
             emojiGrid.addView(cell)
             emojiCells.add(cell)
@@ -279,25 +312,15 @@ class DevKeyService : InputMethodService() {
         }
     }
 
-    private fun collectKeyboardRows(view: View) {
-        if (view !is ViewGroup) return
-        if (view.id != R.id.keyboard_root &&
-            view.id != R.id.coding_rows_container &&
-            view.childCount > 0
-        ) {
-            var allButtons = true
-            for (index in 0 until view.childCount) {
-                if (view.getChildAt(index) !is Button) {
-                    allButtons = false
-                    break
-                }
+    private fun collectKeyboardRows(root: View) {
+        val rootGroup = root as? ViewGroup ?: return
+        for (index in 0 until rootGroup.childCount) {
+            val child = rootGroup.getChildAt(index)
+            if (child.id == R.id.emoji_panel) continue
+            val height = child.layoutParams?.height ?: 0
+            if (child is ViewGroup && height > 0) {
+                keyboardRows.add(KeyboardRow(child, height))
             }
-            if (allButtons) {
-                keyboardRows.add(KeyboardRow(view, view.layoutParams.height))
-            }
-        }
-        for (index in 0 until view.childCount) {
-            collectKeyboardRows(view.getChildAt(index))
         }
     }
 
@@ -308,15 +331,15 @@ class DevKeyService : InputMethodService() {
         clearOneShotShift()
     }
 
-    private fun onLetterKey(base: Char) {
+    private fun onLetterKey(base: Char): Boolean {
         if (ctrlActive) {
             ctrlActive = false
             updateCtrlState()
             sendCtrlLetter(base)
-            return
+            return false
         }
 
-        val ic = currentInputConnection ?: return
+        val ic = currentInputConnection ?: return false
         val text = if (shiftState == ShiftState.OFF) {
             base.lowercaseChar().toString()
         } else {
@@ -328,6 +351,37 @@ class DevKeyService : InputMethodService() {
             shiftState = ShiftState.OFF
             updateShiftState()
         }
+        return true
+    }
+
+    private fun scheduleLongPressSymbol(view: View, symbol: String) {
+        pendingLongPressView = view
+        pendingLongPressSymbol = symbol
+        longPressHandler.removeCallbacks(longPressRunnable)
+        longPressHandler.postDelayed(longPressRunnable, LONG_PRESS_DELAY_MS)
+    }
+
+    private fun cancelLongPressSymbol() {
+        pendingLongPressSymbol = null
+        pendingLongPressView = null
+        longPressHandler.removeCallbacks(longPressRunnable)
+    }
+
+    private fun commitLongPressSymbol(symbol: String) {
+        val ic = currentInputConnection ?: return
+        // Remove the letter that was committed instantly on ACTION_DOWN,
+        // then replace it with the long-press symbol.
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText(symbol, 1)
+    }
+
+    private fun symbolForLetter(base: Char, useSecondary: Boolean): String? {
+        val symbols = LETTER_SYMBOLS[base] ?: return null
+        return if (useSecondary && symbols.length > 1) {
+            symbols.substring(1)
+        } else {
+            symbols.substring(0, 1)
+        }
     }
 
     private fun sendCtrlLetter(letter: Char) {
@@ -335,6 +389,20 @@ class DevKeyService : InputMethodService() {
         val keyCode = KeyEvent.KEYCODE_A + (letter.uppercaseChar() - 'A')
         val metaState = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
+        )
+        ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
+        )
+    }
+
+    private fun sendCtrlShortcut(keyCode: Int) {
+        clearCtrl()
+        clearOneShotShift()
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val metaState = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         ic.sendKeyEvent(
             KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
         )
@@ -433,35 +501,12 @@ class DevKeyService : InputMethodService() {
         }
     }
 
-    private fun applyCodingModePreference() {
-        val coding = prefs.getBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, true)
-        setCodingMode(coding, save = false)
-    }
-
-    private fun toggleCodingRows() {
-        setCodingMode(!isCodingMode, save = true)
-    }
-
-    private fun setCodingMode(coding: Boolean, save: Boolean) {
-        isCodingMode = coding
-        if (!isEmojiPanelVisible) {
-            codingRowsContainer.visibility = if (coding) View.VISIBLE else View.GONE
-            numberRow.visibility = if (coding) View.GONE else View.VISIBLE
-        }
-        toggleCodingButton.isSelected = coding
-        if (save) {
-            prefs.edit()
-                .putBoolean(DevKeyPrefs.KEY_SHOW_CODING_ROWS, coding)
-                .apply()
-        }
-        keyboardRoot.post { keyboardRoot.requestLayout() }
-    }
-
     private fun openEmojiPanel() {
         if (!::emojiPanel.isInitialized || isEmojiPanelVisible) return
         clearCtrl()
         clearOneShotShift()
         stopBackspaceRepeat()
+        cancelLongPressSymbol()
         isEmojiPanelVisible = true
         for (row in normalModeRows) {
             row.visibility = View.GONE
@@ -482,12 +527,6 @@ class DevKeyService : InputMethodService() {
     private fun restoreNormalRowsVisibility() {
         for (row in normalModeRows) {
             row.visibility = View.VISIBLE
-        }
-        if (::codingRowsContainer.isInitialized) {
-            codingRowsContainer.visibility = if (isCodingMode) View.VISIBLE else View.GONE
-        }
-        if (::numberRow.isInitialized) {
-            numberRow.visibility = if (isCodingMode) View.GONE else View.VISIBLE
         }
     }
 
@@ -548,11 +587,43 @@ class DevKeyService : InputMethodService() {
     companion object {
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
+        private const val LONG_PRESS_DELAY_MS = 380L
         private const val EMOJI_PANEL_BASE_HEIGHT_DP = 260f
         private const val EMOJI_CELL_HEIGHT_DP = 44f
         private const val EMOJI_CELL_MARGIN_DP = 2f
         private const val EMOJI_TEXT_SIZE_SP = 24f
         private const val GRAPHEME_LOOKBEHIND_CHARS = 64
+
+        // Long-press symbol mapping for each letter key.
+        // Two-symbol keys: primary = long-press, secondary = Shift + long-press.
+        private val LETTER_SYMBOLS = mapOf(
+            'q' to "{}",
+            'w' to "[]",
+            'e' to "<>",
+            'r' to "()",
+            't' to "/",
+            'y' to "\\",
+            'u' to "|",
+            'i' to "~",
+            'o' to "`",
+            'p' to "@",
+            'a' to "#",
+            's' to "$",
+            'd' to "%",
+            'f' to "&",
+            'g' to "*",
+            'h' to "!",
+            'j' to "?",
+            'k' to ":",
+            'l' to ";",
+            'z' to "\"",
+            'x' to "'",
+            'c' to "-",
+            'v' to "_",
+            'b' to "+",
+            'n' to "=",
+            'm' to "^"
+        )
 
         private val EMOJIS = arrayOf(
             // Wajah / ekspresi
