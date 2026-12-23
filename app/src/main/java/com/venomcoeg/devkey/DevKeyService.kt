@@ -2,6 +2,7 @@ package com.venomcoeg.devkey
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -55,6 +56,8 @@ class DevKeyService : InputMethodService() {
             val view = pendingLongPressView
             pendingLongPressSymbol = null
             pendingLongPressView = null
+            // The letter itself was never committed: only the symbol is sent.
+            longPressFired = true
             commitLongPressSymbol(symbol)
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
@@ -89,6 +92,9 @@ class DevKeyService : InputMethodService() {
 
     private var pendingLongPressSymbol: String? = null
     private var pendingLongPressView: View? = null
+    private var longPressFired = false
+
+    private var lastShiftTapTime = 0L
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -170,6 +176,7 @@ class DevKeyService : InputMethodService() {
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
             when (key.id) {
+                R.id.key_shift -> key.setOnClickListener { onShiftKey() }
                 R.id.key_shift_select -> key.setOnClickListener { toggleShiftSelect() }
                 R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
                 R.id.key_copy -> bindDownAction(key) {
@@ -218,14 +225,27 @@ class DevKeyService : InputMethodService() {
                                     when (event.actionMasked) {
                                         MotionEvent.ACTION_DOWN -> {
                                             cancelLongPressSymbol()
+                                            longPressFired = false
                                             val useSecondary = shiftState != ShiftState.OFF
                                             val symbol = symbolForLetter(base, useSecondary)
-                                            if (onLetterKey(base) && symbol != null) {
+                                            // Commit the letter only on release:
+                                            // if the long-press fires, just the
+                                            // symbol is sent (never both), so a
+                                            // terminal can't end up with "v_".
+                                            if (!ctrlActive && symbol != null) {
                                                 scheduleLongPressSymbol(view, symbol)
+                                            } else {
+                                                onLetterKey(base)
                                             }
                                         }
-                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                        MotionEvent.ACTION_UP -> {
                                             cancelLongPressSymbol()
+                                            if (!longPressFired) onLetterKey(base)
+                                            longPressFired = false
+                                        }
+                                        MotionEvent.ACTION_CANCEL -> {
+                                            cancelLongPressSymbol()
+                                            longPressFired = false
                                         }
                                     }
                                     false
@@ -387,10 +407,11 @@ class DevKeyService : InputMethodService() {
 
     private fun commitLongPressSymbol(symbol: String) {
         val ic = currentInputConnection ?: return
-        // Remove the letter that was committed instantly on ACTION_DOWN,
-        // then replace it with the long-press symbol.
-        ic.deleteSurroundingText(1, 0)
+        // The base letter was never committed (see the letter touch
+        // listener), so send exactly one symbol - no deleteSurroundingText
+        // needed, which is unreliable in terminals like Termux.
         ic.commitText(symbol, 1)
+        clearOneShotShift()
     }
 
     private fun symbolForLetter(base: Char, useSecondary: Boolean): String? {
@@ -531,6 +552,21 @@ class DevKeyService : InputMethodService() {
         if (!::shiftButton.isInitialized) return
         shiftButton.isSelected = shiftState != ShiftState.OFF
         shiftButton.text = if (shiftState == ShiftState.LOCK) "⇪" else "⇧"
+        // Keep the icon in sync with the state used for the next letter.
+        shiftButton.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (shiftState == ShiftState.OFF) {
+                    R.color.devkey_text_primary
+                } else {
+                    R.color.devkey_accent
+                }
+            )
+        )
+        shiftButton.setTypeface(
+            null,
+            if (shiftState == ShiftState.OFF) Typeface.NORMAL else Typeface.BOLD
+        )
         val upper = shiftState != ShiftState.OFF
         for (key in letterKeys) {
             key.view.text = if (upper) {
@@ -538,6 +574,34 @@ class DevKeyService : InputMethodService() {
             } else {
                 key.base.lowercaseChar().toString()
             }
+            // The hint must show exactly the symbol a long-press would send
+            // in the current shift state (never a different character).
+            val view = key.view
+            if (view is SymbolHintButton) {
+                view.hintText = symbolForLetter(key.base, upper) ?: ""
+            }
+        }
+    }
+
+    /**
+     * Shift / Caps Lock:
+     *  - 1x tap: Shift sekali (berlaku untuk huruf berikutnya saja)
+     *  - 2x tap cepat: Caps Lock sampai ditekan lagi
+     *  - tap saat Caps Lock aktif: matikan
+     */
+    private fun onShiftKey() {
+        val now = SystemClock.uptimeMillis()
+        val doubleTap = now - lastShiftTapTime <= SHIFT_DOUBLE_TAP_MS
+        lastShiftTapTime = now
+        shiftState = when {
+            shiftState == ShiftState.LOCK -> ShiftState.OFF
+            doubleTap -> ShiftState.LOCK
+            shiftState == ShiftState.ONCE -> ShiftState.OFF
+            else -> ShiftState.ONCE
+        }
+        updateShiftState()
+        if (::shiftButton.isInitialized) {
+            shiftButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
 
@@ -571,6 +635,8 @@ class DevKeyService : InputMethodService() {
     private fun clearOneShotShift() {
         if (shiftState == ShiftState.ONCE) {
             shiftState = ShiftState.OFF
+            // A letter in between two taps resets the double-tap window.
+            lastShiftTapTime = 0L
             updateShiftState()
         }
     }
@@ -662,6 +728,7 @@ class DevKeyService : InputMethodService() {
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
         private const val LONG_PRESS_DELAY_MS = 380L
+        private const val SHIFT_DOUBLE_TAP_MS = 300L
         private const val EMOJI_PANEL_BASE_HEIGHT_DP = 260f
         private const val EMOJI_CELL_HEIGHT_DP = 44f
         private const val EMOJI_CELL_MARGIN_DP = 2f
