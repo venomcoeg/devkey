@@ -33,7 +33,7 @@ object DevKeyPrefs {
 
 class DevKeyService : InputMethodService() {
 
-    private enum class ShiftState { OFF, ONCE, LOCK }
+    private enum class ShiftState { OFF, SHIFT_ONCE, CAPS_LOCK }
 
     private data class LetterKey(val view: Button, val base: Char)
     private data class KeyboardRow(val view: View, val baseHeightPx: Int)
@@ -60,6 +60,22 @@ class DevKeyService : InputMethodService() {
             longPressFired = true
             commitLongPressSymbol(symbol)
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    private val shiftHoldRunnable = object : Runnable {
+        override fun run() {
+            shiftLongPressFired = true
+            lastShiftTapTime = 0L
+            shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
+                ShiftState.OFF
+            } else {
+                ShiftState.CAPS_LOCK
+            }
+            updateShiftState()
+            if (::shiftButton.isInitialized) {
+                shiftButton.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
         }
     }
 
@@ -93,6 +109,7 @@ class DevKeyService : InputMethodService() {
     private var pendingLongPressSymbol: String? = null
     private var pendingLongPressView: View? = null
     private var longPressFired = false
+    private var shiftLongPressFired = false
 
     private var lastShiftTapTime = 0L
 
@@ -110,7 +127,9 @@ class DevKeyService : InputMethodService() {
         super.onStartInputView(info, restarting)
         stopBackspaceRepeat()
         cancelLongPressSymbol()
+        cancelShiftHold()
         shiftState = ShiftState.OFF
+        lastShiftTapTime = 0L
         shiftSelectActive = false
         ctrlActive = false
         updateShiftState()
@@ -127,6 +146,7 @@ class DevKeyService : InputMethodService() {
     override fun onFinishInput() {
         stopBackspaceRepeat()
         cancelLongPressSymbol()
+        cancelShiftHold()
         if (::emojiPanel.isInitialized) {
             closeEmojiPanel()
         }
@@ -136,6 +156,7 @@ class DevKeyService : InputMethodService() {
     override fun onDestroy() {
         stopBackspaceRepeat()
         cancelLongPressSymbol()
+        cancelShiftHold()
         super.onDestroy()
     }
 
@@ -144,6 +165,7 @@ class DevKeyService : InputMethodService() {
     private fun bindKeyboard(root: View) {
         stopBackspaceRepeat()
         cancelLongPressSymbol()
+        cancelShiftHold()
         keyboardRoot = root
         emojiPanel = root.findViewById(R.id.emoji_panel)
         emojiGrid = root.findViewById(R.id.emoji_grid)
@@ -176,7 +198,26 @@ class DevKeyService : InputMethodService() {
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
             when (key.id) {
-                R.id.key_shift -> key.setOnClickListener { onShiftKey() }
+                R.id.key_shift -> key.setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            cancelShiftHold()
+                            longPressHandler.postDelayed(shiftHoldRunnable, SHIFT_HOLD_DELAY_MS)
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            longPressHandler.removeCallbacks(shiftHoldRunnable)
+                            if (!shiftLongPressFired) onShiftKey()
+                            shiftLongPressFired = false
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            cancelShiftHold()
+                            true
+                        }
+                        else -> true
+                    }
+                }
                 R.id.key_shift_select -> key.setOnClickListener { toggleShiftSelect() }
                 R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
                 R.id.key_copy -> bindDownAction(key) {
@@ -228,27 +269,27 @@ class DevKeyService : InputMethodService() {
                                             longPressFired = false
                                             val useSecondary = shiftState != ShiftState.OFF
                                             val symbol = symbolForLetter(base, useSecondary)
-                                            // Commit the letter only on release:
-                                            // if the long-press fires, just the
-                                            // symbol is sent (never both), so a
-                                            // terminal can't end up with "v_".
+                                            // Defer every letter (including Ctrl+letter) until
+                                            // release. If the hold timer fires, only the symbol
+                                            // is committed; terminals never see the base letter.
                                             if (!ctrlActive && symbol != null) {
                                                 scheduleLongPressSymbol(view, symbol)
-                                            } else {
-                                                onLetterKey(base)
                                             }
+                                            true
                                         }
                                         MotionEvent.ACTION_UP -> {
                                             cancelLongPressSymbol()
                                             if (!longPressFired) onLetterKey(base)
                                             longPressFired = false
+                                            true
                                         }
                                         MotionEvent.ACTION_CANCEL -> {
                                             cancelLongPressSymbol()
                                             longPressFired = false
+                                            true
                                         }
+                                        else -> true
                                     }
-                                    false
                                 }
                             }
                         }
@@ -385,8 +426,9 @@ class DevKeyService : InputMethodService() {
         }
         ic.commitText(text, 1)
 
-        if (shiftState == ShiftState.ONCE) {
+        if (shiftState == ShiftState.SHIFT_ONCE) {
             shiftState = ShiftState.OFF
+            lastShiftTapTime = 0L
             updateShiftState()
         }
         return true
@@ -403,6 +445,11 @@ class DevKeyService : InputMethodService() {
         pendingLongPressSymbol = null
         pendingLongPressView = null
         longPressHandler.removeCallbacks(longPressRunnable)
+    }
+
+    private fun cancelShiftHold() {
+        longPressHandler.removeCallbacks(shiftHoldRunnable)
+        shiftLongPressFired = false
     }
 
     private fun commitLongPressSymbol(symbol: String) {
@@ -551,15 +598,23 @@ class DevKeyService : InputMethodService() {
     private fun updateShiftState() {
         if (!::shiftButton.isInitialized) return
         shiftButton.isSelected = shiftState != ShiftState.OFF
-        shiftButton.text = if (shiftState == ShiftState.LOCK) "⇪" else "⇧"
-        // Keep the icon in sync with the state used for the next letter.
+        shiftButton.text = if (shiftState == ShiftState.CAPS_LOCK) "⇪" else "⇧"
+        shiftButton.contentDescription = getString(
+            when (shiftState) {
+                ShiftState.OFF -> R.string.shift_key_off_description
+                ShiftState.SHIFT_ONCE -> R.string.shift_key_once_description
+                ShiftState.CAPS_LOCK -> R.string.shift_key_caps_lock_description
+            }
+        )
+        // Active states use white on the selected blue key background; the
+        // different glyph and accessible label distinguish one-shot from lock.
         shiftButton.setTextColor(
             ContextCompat.getColor(
                 this,
                 if (shiftState == ShiftState.OFF) {
                     R.color.devkey_text_primary
                 } else {
-                    R.color.devkey_accent
+                    R.color.devkey_on_accent
                 }
             )
         )
@@ -591,13 +646,18 @@ class DevKeyService : InputMethodService() {
      */
     private fun onShiftKey() {
         val now = SystemClock.uptimeMillis()
-        val doubleTap = now - lastShiftTapTime <= SHIFT_DOUBLE_TAP_MS
-        lastShiftTapTime = now
-        shiftState = when {
-            shiftState == ShiftState.LOCK -> ShiftState.OFF
-            doubleTap -> ShiftState.LOCK
-            shiftState == ShiftState.ONCE -> ShiftState.OFF
-            else -> ShiftState.ONCE
+        if (shiftState == ShiftState.CAPS_LOCK) {
+            shiftState = ShiftState.OFF
+            lastShiftTapTime = 0L
+        } else {
+            val doubleTap = lastShiftTapTime != 0L &&
+                now - lastShiftTapTime <= SHIFT_DOUBLE_TAP_MS
+            shiftState = when {
+                doubleTap -> ShiftState.CAPS_LOCK
+                shiftState == ShiftState.SHIFT_ONCE -> ShiftState.OFF
+                else -> ShiftState.SHIFT_ONCE
+            }
+            lastShiftTapTime = if (doubleTap || shiftState == ShiftState.OFF) 0L else now
         }
         updateShiftState()
         if (::shiftButton.isInitialized) {
@@ -633,7 +693,7 @@ class DevKeyService : InputMethodService() {
     }
 
     private fun clearOneShotShift() {
-        if (shiftState == ShiftState.ONCE) {
+        if (shiftState == ShiftState.SHIFT_ONCE) {
             shiftState = ShiftState.OFF
             // A letter in between two taps resets the double-tap window.
             lastShiftTapTime = 0L
@@ -728,6 +788,7 @@ class DevKeyService : InputMethodService() {
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
         private const val LONG_PRESS_DELAY_MS = 380L
+        private const val SHIFT_HOLD_DELAY_MS = 500L
         private const val SHIFT_DOUBLE_TAP_MS = 300L
         private const val EMOJI_PANEL_BASE_HEIGHT_DP = 260f
         private const val EMOJI_CELL_HEIGHT_DP = 44f
