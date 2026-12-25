@@ -57,7 +57,7 @@ class DevKeyboardView @JvmOverloads constructor(
         var longPressFired = false
         var repeatScheduled = false
 
-        val longPressRunnable = Runnable {
+        val longPressRunnable: Runnable = Runnable {
             if (pointerStates.get(pointerId) !== this) return@Runnable
             if (longPressFired) return@Runnable
             if (listener?.onKeyLongPress(key, pointerId) == true) {
@@ -65,7 +65,7 @@ class DevKeyboardView @JvmOverloads constructor(
             }
         }
 
-        val repeatRunnable = Runnable {
+        val repeatRunnable: Runnable = Runnable {
             if (pointerStates.get(pointerId) !== this) return@Runnable
             repeatScheduled = false
             listener?.onKeyRepeat(key, pointerId)

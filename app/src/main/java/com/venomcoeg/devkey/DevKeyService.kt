@@ -58,6 +58,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private val emojiCells = mutableListOf<TextView>()
 
     private val letterBaseByView = HashMap<View, Char>()
+    private val charTextByView = HashMap<View, String>()
 
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
@@ -217,8 +218,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             R.id.key_shift, R.id.key_shift_select, R.id.key_ctrl,
             R.id.key_enter, R.id.key_toggle_emoji, R.id.emoji_abc_button -> Unit
             else -> {
-                if (key.tag == "char") {
-                    onCharacterKey(key.text.toString())
+                val text = charTextByView[key]
+                if (text != null) {
+                    onCharacterKey(text)
                 }
             }
         }
@@ -298,6 +300,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
         letterKeys.clear()
         letterBaseByView.clear()
+        charTextByView.clear()
         keyboardRows.clear()
         keyTextMetrics.clear()
         val keys = mutableListOf<Button>()
@@ -365,6 +368,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
                             }
                         }
                         "char" -> {
+                            charTextByView[key] = key.text.toString()
                             keyboardView.registerKey(key)
                         }
                     }
