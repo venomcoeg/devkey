@@ -27,25 +27,34 @@ class SymbolHintButton @JvmOverloads constructor(
         }
 
     private val density = resources.displayMetrics.density
+    private val hintMarginPx = HINT_MARGIN_DP * density
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.devkey_symbol_hint)
         textAlign = Paint.Align.RIGHT
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
+    private var cachedTextSize = -1f
+    private var cachedAscent = 0f
+    private var cachedHintX = 0f
+    private var cachedWidth = -1
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (hintText.isEmpty()) return
+        val hint = hintText
+        if (hint.isEmpty()) return
 
-        hintPaint.textSize = textSize * HINT_TEXT_SCALE
-        val margin = HINT_MARGIN_DP * density
-        val baseline = paddingTop + margin - hintPaint.fontMetrics.ascent
-        canvas.drawText(
-            hintText,
-            width - paddingRight - margin,
-            baseline,
-            hintPaint
-        )
+        val currentTextSize = textSize
+        if (currentTextSize != cachedTextSize) {
+            cachedTextSize = currentTextSize
+            hintPaint.textSize = currentTextSize * HINT_TEXT_SCALE
+            cachedAscent = hintPaint.ascent()
+        }
+        if (width != cachedWidth) {
+            cachedWidth = width
+            cachedHintX = width - paddingRight - hintMarginPx
+        }
+        val baseline = paddingTop + hintMarginPx - cachedAscent
+        canvas.drawText(hint, cachedHintX, baseline, hintPaint)
     }
 
     companion object {

@@ -2,16 +2,14 @@ package com.venomcoeg.devkey
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -21,6 +19,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import java.text.BreakIterator
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object DevKeyPrefs {
@@ -31,7 +30,7 @@ object DevKeyPrefs {
     const val MAX_KEYBOARD_HEIGHT_SCALE = 1.30f
 }
 
-class DevKeyService : InputMethodService() {
+class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     private enum class ShiftState { OFF, SHIFT_ONCE, CAPS_LOCK }
 
@@ -39,45 +38,7 @@ class DevKeyService : InputMethodService() {
     private data class KeyboardRow(val view: View, val baseHeightPx: Int)
     private data class KeyTextMetric(val view: Button, val baseTextSizePx: Float)
 
-    private val repeatHandler = Handler(Looper.getMainLooper())
-    private val longPressHandler = Handler(Looper.getMainLooper())
-
-    private val repeatRunnable = object : Runnable {
-        override fun run() {
-            if (!backspaceRepeating) return
-            deleteBackward()
-            repeatHandler.postDelayed(this, REPEAT_INTERVAL_MS)
-        }
-    }
-
-    private val longPressRunnable = object : Runnable {
-        override fun run() {
-            val symbol = pendingLongPressSymbol ?: return
-            val view = pendingLongPressView
-            pendingLongPressSymbol = null
-            pendingLongPressView = null
-            // The letter itself was never committed: only the symbol is sent.
-            longPressFired = true
-            commitLongPressSymbol(symbol)
-            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        }
-    }
-
-    private val shiftHoldRunnable = object : Runnable {
-        override fun run() {
-            shiftLongPressFired = true
-            lastShiftTapTime = 0L
-            shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
-                ShiftState.OFF
-            } else {
-                ShiftState.CAPS_LOCK
-            }
-            updateShiftState()
-            if (::shiftButton.isInitialized) {
-                shiftButton.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
-        }
-    }
+    private val graphemeIterator: BreakIterator = BreakIterator.getCharacterInstance()
 
     private val prefs: SharedPreferences by lazy {
         applicationContext.getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
@@ -96,82 +57,233 @@ class DevKeyService : InputMethodService() {
     private val normalModeRows = mutableListOf<View>()
     private val emojiCells = mutableListOf<TextView>()
 
+    private val letterBaseByView = HashMap<View, Char>()
+
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
     private var currentKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
+    private var hasAppliedScale = false
+    private var appliedEmojiScale = Float.NaN
+    private var lastDisplayWidthPx = 0
+    private var lastDisplayHeightPx = 0
+    private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
 
     private var shiftState = ShiftState.OFF
     private var shiftSelectActive = false
     private var ctrlActive = false
-    private var backspaceRepeating = false
     private var isEmojiPanelVisible = false
 
-    private var pendingLongPressSymbol: String? = null
-    private var pendingLongPressView: View? = null
-    private var longPressFired = false
-    private var shiftLongPressFired = false
+    private var renderedShiftState: ShiftState? = null
+    private var renderedUpper: Boolean? = null
 
     private var lastShiftTapTime = 0L
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
         bindKeyboard(view)
-        applyKeyboardScalePreference()
-        updateShiftState()
+        applyKeyboardScalePreference(force = true)
+        rememberDisplayGeometry()
+        updateShiftState(force = true)
         updateShiftSelectState()
         updateCtrlState()
         return view
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        resetInputSessionState()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        stopBackspaceRepeat()
-        cancelLongPressSymbol()
-        cancelShiftHold()
-        shiftState = ShiftState.OFF
-        lastShiftTapTime = 0L
-        shiftSelectActive = false
-        ctrlActive = false
-        updateShiftState()
-        updateShiftSelectState()
-        updateCtrlState()
-        if (::emojiPanel.isInitialized) {
-            closeEmojiPanel()
-        }
-        if (::keyboardRoot.isInitialized) {
-            applyKeyboardScalePreference()
-        }
+        resetInputSessionState()
+        refreshKeyboardScaleIfNeeded()
     }
 
     override fun onFinishInput() {
-        stopBackspaceRepeat()
-        cancelLongPressSymbol()
-        cancelShiftHold()
-        if (::emojiPanel.isInitialized) {
-            closeEmojiPanel()
-        }
+        resetInputSessionState()
         super.onFinishInput()
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        resetInputSessionState()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        resetInputSessionState()
+        refreshKeyboardScaleIfNeeded()
+    }
+
+    override fun onWindowHidden() {
+        resetInputSessionState()
+        super.onWindowHidden()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        resetInputSessionState()
+        if (!::keyboardRoot.isInitialized) return
+        val metrics = resources.displayMetrics
+        val geometryChanged = metrics.widthPixels != lastDisplayWidthPx ||
+            metrics.heightPixels != lastDisplayHeightPx ||
+            newConfig.orientation != lastOrientation
+        rememberDisplayGeometry()
+        if (geometryChanged || !hasAppliedScale) {
+            applyKeyboardScalePreference(force = true)
+        }
+    }
+
     override fun onDestroy() {
-        stopBackspaceRepeat()
-        cancelLongPressSymbol()
-        cancelShiftHold()
+        resetInputSessionState()
         super.onDestroy()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    /**
+     * Clears every transient input state. Called from all IME lifecycle
+     * callbacks so split-screen focus switches never leave a pointer, pressed
+     * key, pending timer or temporary lock flag stuck.
+     */
+    private fun resetInputSessionState() {
+        resetKeyboardTouches()
+        shiftState = ShiftState.OFF
+        lastShiftTapTime = 0L
+        shiftSelectActive = false
+        ctrlActive = false
+        if (::shiftButton.isInitialized) {
+            updateShiftState()
+            updateShiftSelectState()
+            updateCtrlState()
+        }
+        if (::emojiPanel.isInitialized && isEmojiPanelVisible) {
+            closeEmojiPanel()
+        }
+    }
+
+    private fun resetKeyboardTouches() {
+        if (::keyboardRoot.isInitialized) {
+            (keyboardRoot as? DevKeyboardView)?.resetTouchState()
+        }
+    }
+
+    private fun rememberDisplayGeometry() {
+        val metrics = resources.displayMetrics
+        lastDisplayWidthPx = metrics.widthPixels
+        lastDisplayHeightPx = metrics.heightPixels
+        lastOrientation = resources.configuration.orientation
+    }
+
+    private fun refreshKeyboardScaleIfNeeded() {
+        if (!::keyboardRoot.isInitialized) return
+        val scale = readKeyboardScalePreference()
+        val metrics = resources.displayMetrics
+        val orientation = resources.configuration.orientation
+        val geometryChanged = metrics.widthPixels != lastDisplayWidthPx ||
+            metrics.heightPixels != lastDisplayHeightPx ||
+            orientation != lastOrientation
+        if (geometryChanged) {
+            rememberDisplayGeometry()
+        }
+        if (!hasAppliedScale || geometryChanged || scale != currentKeyboardScale) {
+            applyKeyboardScale(scale, force = geometryChanged)
+        }
+    }
+
+    private fun readKeyboardScalePreference(): Float {
+        return prefs.getFloat(
+            DevKeyPrefs.KEY_KEYBOARD_HEIGHT_SCALE,
+            DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
+        ).coerceIn(
+            DevKeyPrefs.MIN_KEYBOARD_HEIGHT_SCALE,
+            DevKeyPrefs.MAX_KEYBOARD_HEIGHT_SCALE
+        )
+    }
+
+    override fun onKeyDown(key: View, pointerId: Int) {
+        when (key.id) {
+            R.id.key_copy -> performCopy()
+            R.id.key_paste -> performPaste()
+            R.id.key_backspace, R.id.emoji_backspace_button -> deleteBackward()
+            R.id.key_cursor_left -> sendCursorKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            R.id.key_cursor_up -> sendCursorKey(KeyEvent.KEYCODE_DPAD_UP)
+            R.id.key_cursor_down -> sendCursorKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            R.id.key_cursor_right -> sendCursorKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            R.id.key_space -> onCharacterKey(" ")
+            // These keys act on release (or long press); key_shift_select also
+            // carries tag "char", so it must be excluded from the char path.
+            R.id.key_shift, R.id.key_shift_select, R.id.key_ctrl,
+            R.id.key_enter, R.id.key_toggle_emoji, R.id.emoji_abc_button -> Unit
+            else -> {
+                if (key.tag == "char") {
+                    onCharacterKey(key.text.toString())
+                }
+            }
+        }
+    }
+
+    override fun onKeyUp(key: View, pointerId: Int) {
+        when (key.id) {
+            R.id.key_shift -> onShiftKey()
+            R.id.key_shift_select -> toggleShiftSelect()
+            R.id.key_ctrl -> toggleCtrl()
+            R.id.key_enter -> sendSpecialKey(KeyEvent.KEYCODE_ENTER)
+            R.id.key_toggle_emoji -> openEmojiPanel()
+            R.id.emoji_abc_button -> closeEmojiPanel()
+            else -> {
+                val base = letterBaseByView[key] ?: return
+                onLetterKey(base)
+            }
+        }
+    }
+
+    override fun onKeyLongPress(key: View, pointerId: Int): Boolean {
+        if (key.id == R.id.key_shift) {
+            lastShiftTapTime = 0L
+            shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
+                ShiftState.OFF
+            } else {
+                ShiftState.CAPS_LOCK
+            }
+            updateShiftState()
+            key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            return true
+        }
+        val base = letterBaseByView[key] ?: return false
+        if (ctrlActive) return false
+        val useSecondary = shiftState != ShiftState.OFF
+        val symbol = symbolForLetter(base, useSecondary) ?: return false
+        // The base letter is only committed on release, so a long press emits
+        // the symbol alone and terminals never see the base letter.
+        commitLongPressSymbol(symbol)
+        key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        return true
+    }
+
+    override fun onKeyRepeat(key: View, pointerId: Int) {
+        if (key.id == R.id.key_backspace || key.id == R.id.emoji_backspace_button) {
+            deleteBackward()
+        }
+    }
+
     private fun bindKeyboard(root: View) {
-        stopBackspaceRepeat()
-        cancelLongPressSymbol()
-        cancelShiftHold()
         keyboardRoot = root
+        val keyboardView = root as DevKeyboardView
+        keyboardView.clearKeys()
+        keyboardView.setKeyListener(this)
+
         emojiPanel = root.findViewById(R.id.emoji_panel)
         emojiGrid = root.findViewById(R.id.emoji_grid)
         shiftButton = root.findViewById(R.id.key_shift)
         shiftSelectButton = root.findViewById(R.id.key_shift_select)
         ctrlButton = root.findViewById(R.id.key_ctrl)
+        isEmojiPanelVisible = false
+        renderedShiftState = null
+        renderedUpper = null
+        hasAppliedScale = false
+        appliedEmojiScale = Float.NaN
 
         normalModeRows.clear()
         val rootGroup = root as? ViewGroup
@@ -185,6 +297,7 @@ class DevKeyService : InputMethodService() {
         }
 
         letterKeys.clear()
+        letterBaseByView.clear()
         keyboardRows.clear()
         keyTextMetrics.clear()
         val keys = mutableListOf<Button>()
@@ -198,59 +311,41 @@ class DevKeyService : InputMethodService() {
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
             when (key.id) {
-                R.id.key_shift -> key.setOnTouchListener { _, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            cancelShiftHold()
-                            longPressHandler.postDelayed(shiftHoldRunnable, SHIFT_HOLD_DELAY_MS)
-                            true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            longPressHandler.removeCallbacks(shiftHoldRunnable)
-                            if (!shiftLongPressFired) onShiftKey()
-                            shiftLongPressFired = false
-                            true
-                        }
-                        MotionEvent.ACTION_CANCEL -> {
-                            cancelShiftHold()
-                            true
-                        }
-                        else -> true
-                    }
+                R.id.key_shift -> {
+                    keyboardView.registerKey(key, longPressDelayMs = SHIFT_HOLD_DELAY_MS)
                 }
-                R.id.key_shift_select -> key.setOnClickListener { toggleShiftSelect() }
-                R.id.key_ctrl -> key.setOnClickListener { toggleCtrl() }
-                R.id.key_copy -> bindDownAction(key) {
-                    performCopy()
+                R.id.key_shift_select -> {
+                    keyboardView.registerKey(key)
+                    key.setOnClickListener { toggleShiftSelect() }
                 }
-                R.id.key_paste -> bindDownAction(key) {
-                    performPaste()
+                R.id.key_ctrl -> {
+                    keyboardView.registerKey(key)
+                    key.setOnClickListener { toggleCtrl() }
+                }
+                R.id.key_copy, R.id.key_paste -> {
+                    keyboardView.registerKey(key)
                 }
                 R.id.key_backspace, R.id.emoji_backspace_button -> {
-                    key.setOnTouchListener { _, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                startBackspaceRepeat()
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                stopBackspaceRepeat()
-                                true
-                            }
-                            else -> false
-                        }
-                    }
+                    keyboardView.registerKey(
+                        key,
+                        repeatDelayMs = REPEAT_DELAY_MS,
+                        repeatIntervalMs = REPEAT_INTERVAL_MS
+                    )
                 }
-                R.id.emoji_abc_button -> key.setOnClickListener { closeEmojiPanel() }
-                R.id.key_toggle_emoji -> key.setOnClickListener { openEmojiPanel() }
-                R.id.key_enter -> key.setOnClickListener {
-                    sendSpecialKey(KeyEvent.KEYCODE_ENTER)
+                R.id.emoji_abc_button -> {
+                    keyboardView.registerKey(key)
+                    key.setOnClickListener { closeEmojiPanel() }
                 }
-                R.id.key_space -> key.setOnTouchListener { _, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        onCharacterKey(" ")
-                    }
-                    false
+                R.id.key_toggle_emoji -> {
+                    keyboardView.registerKey(key)
+                    key.setOnClickListener { openEmojiPanel() }
+                }
+                R.id.key_enter -> {
+                    keyboardView.registerKey(key)
+                    key.setOnClickListener { sendSpecialKey(KeyEvent.KEYCODE_ENTER) }
+                }
+                R.id.key_space -> {
+                    keyboardView.registerKey(key)
                 }
                 else -> {
                     when (key.tag as? String) {
@@ -258,46 +353,19 @@ class DevKeyService : InputMethodService() {
                             val base = key.text.toString().lowercase(Locale.ROOT).firstOrNull()
                             if (base != null) {
                                 letterKeys.add(LetterKey(key, base))
+                                letterBaseByView[key] = base
                                 if (key is SymbolHintButton) {
                                     key.hintText = LETTER_SYMBOLS[base] ?: ""
                                 }
                                 key.isLongClickable = false
-                                key.setOnTouchListener { view, event ->
-                                    when (event.actionMasked) {
-                                        MotionEvent.ACTION_DOWN -> {
-                                            cancelLongPressSymbol()
-                                            longPressFired = false
-                                            val useSecondary = shiftState != ShiftState.OFF
-                                            val symbol = symbolForLetter(base, useSecondary)
-                                            // Defer every letter (including Ctrl+letter) until
-                                            // release. If the hold timer fires, only the symbol
-                                            // is committed; terminals never see the base letter.
-                                            if (!ctrlActive && symbol != null) {
-                                                scheduleLongPressSymbol(view, symbol)
-                                            }
-                                            true
-                                        }
-                                        MotionEvent.ACTION_UP -> {
-                                            cancelLongPressSymbol()
-                                            if (!longPressFired) onLetterKey(base)
-                                            longPressFired = false
-                                            true
-                                        }
-                                        MotionEvent.ACTION_CANCEL -> {
-                                            cancelLongPressSymbol()
-                                            longPressFired = false
-                                            true
-                                        }
-                                        else -> true
-                                    }
-                                }
+                                keyboardView.registerKey(
+                                    key,
+                                    longPressDelayMs = LONG_PRESS_DELAY_MS
+                                )
                             }
                         }
-                        "char" -> key.setOnTouchListener { _, event ->
-                            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                                onCharacterKey(key.text.toString())
-                            }
-                            false
+                        "char" -> {
+                            keyboardView.registerKey(key)
                         }
                     }
                 }
@@ -310,37 +378,16 @@ class DevKeyService : InputMethodService() {
             root.findViewById<android.widget.ImageButton>(R.id.key_cursor_down),
             root.findViewById<android.widget.ImageButton>(R.id.key_cursor_right)
         )
-        val cursorActions = listOf(
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_RIGHT
-        )
-        for (i in cursorButtons.indices) {
-            val btn = cursorButtons[i]
-            val keyCode = cursorActions[i]
+        for (btn in cursorButtons) {
             btn.isHapticFeedbackEnabled = true
-            btn.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    sendCursorKey(keyCode)
-                }
-                false
-            }
-        }
-    }
-
-    private fun bindDownAction(key: Button, action: () -> Unit) {
-        key.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                action()
-            }
-            false
+            keyboardView.registerKey(btn)
         }
     }
 
     private fun populateEmojiGrid() {
         emojiGrid.removeAllViews()
         emojiCells.clear()
+        appliedEmojiScale = Float.NaN
 
         val density = resources.displayMetrics.density
         val margin = (EMOJI_CELL_MARGIN_DP * density).roundToInt().coerceAtLeast(0)
@@ -368,7 +415,6 @@ class DevKeyService : InputMethodService() {
                 setMargins(margin, margin, margin, margin)
             }
             cell.layoutParams = params
-            cell.setOnTouchListener { _, _ -> false }
             cell.setOnClickListener { commitEmoji(emoji) }
             emojiGrid.addView(cell)
             emojiCells.add(cell)
@@ -434,29 +480,12 @@ class DevKeyService : InputMethodService() {
         return true
     }
 
-    private fun scheduleLongPressSymbol(view: View, symbol: String) {
-        pendingLongPressView = view
-        pendingLongPressSymbol = symbol
-        longPressHandler.removeCallbacks(longPressRunnable)
-        longPressHandler.postDelayed(longPressRunnable, LONG_PRESS_DELAY_MS)
-    }
-
-    private fun cancelLongPressSymbol() {
-        pendingLongPressSymbol = null
-        pendingLongPressView = null
-        longPressHandler.removeCallbacks(longPressRunnable)
-    }
-
-    private fun cancelShiftHold() {
-        longPressHandler.removeCallbacks(shiftHoldRunnable)
-        shiftLongPressFired = false
-    }
-
     private fun commitLongPressSymbol(symbol: String) {
         val ic = currentInputConnection ?: return
-        // The base letter was never committed (see the letter touch
-        // listener), so send exactly one symbol - no deleteSurroundingText
-        // needed, which is unreliable in terminals like Termux.
+        // The base letter was never committed (the per-pointer press in
+        // DevKeyboardView only calls onKeyUp when no long press fired), so
+        // send exactly one symbol - no deleteSurroundingText needed, which
+        // is unreliable in terminals like Termux.
         ic.commitText(symbol, 1)
         clearOneShotShift()
     }
@@ -574,66 +603,63 @@ class DevKeyService : InputMethodService() {
             ic.deleteSurroundingText(1, 0)
             return
         }
-        val iterator = BreakIterator.getCharacterInstance()
-        iterator.setText(before)
-        val end = iterator.last()
-        val start = iterator.previous()
+        graphemeIterator.setText(before)
+        val end = graphemeIterator.last()
+        val start = graphemeIterator.previous()
         val count = (end - start).coerceAtLeast(1)
         ic.deleteSurroundingText(count, 0)
     }
 
-    private fun startBackspaceRepeat() {
-        if (backspaceRepeating) return
-        backspaceRepeating = true
-        deleteBackward()
-        repeatHandler.removeCallbacks(repeatRunnable)
-        repeatHandler.postDelayed(repeatRunnable, REPEAT_DELAY_MS)
-    }
-
-    private fun stopBackspaceRepeat() {
-        backspaceRepeating = false
-        repeatHandler.removeCallbacks(repeatRunnable)
-    }
-
-    private fun updateShiftState() {
+    private fun updateShiftState(force: Boolean = false) {
         if (!::shiftButton.isInitialized) return
-        shiftButton.isSelected = shiftState != ShiftState.OFF
-        shiftButton.text = if (shiftState == ShiftState.CAPS_LOCK) "⇪" else "⇧"
-        shiftButton.contentDescription = getString(
-            when (shiftState) {
-                ShiftState.OFF -> R.string.shift_key_off_description
-                ShiftState.SHIFT_ONCE -> R.string.shift_key_once_description
-                ShiftState.CAPS_LOCK -> R.string.shift_key_caps_lock_description
+        val upper = shiftState != ShiftState.OFF
+        if (force || renderedShiftState != shiftState) {
+            renderedShiftState = shiftState
+            shiftButton.isSelected = upper
+            val glyph = if (shiftState == ShiftState.CAPS_LOCK) "⇪" else "⇧"
+            if (shiftButton.text.toString() != glyph) {
+                shiftButton.text = glyph
             }
-        )
-        // Active states use white on the selected blue key background; the
-        // different glyph and accessible label distinguish one-shot from lock.
-        shiftButton.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (shiftState == ShiftState.OFF) {
-                    R.color.devkey_text_primary
-                } else {
-                    R.color.devkey_on_accent
+            shiftButton.contentDescription = getString(
+                when (shiftState) {
+                    ShiftState.OFF -> R.string.shift_key_off_description
+                    ShiftState.SHIFT_ONCE -> R.string.shift_key_once_description
+                    ShiftState.CAPS_LOCK -> R.string.shift_key_caps_lock_description
                 }
             )
-        )
-        shiftButton.setTypeface(
-            null,
-            if (shiftState == ShiftState.OFF) Typeface.NORMAL else Typeface.BOLD
-        )
-        val upper = shiftState != ShiftState.OFF
-        for (key in letterKeys) {
-            key.view.text = if (upper) {
-                key.base.uppercaseChar().toString()
-            } else {
-                key.base.lowercaseChar().toString()
-            }
-            // The hint must show exactly the symbol a long-press would send
-            // in the current shift state (never a different character).
-            val view = key.view
-            if (view is SymbolHintButton) {
-                view.hintText = symbolForLetter(key.base, upper) ?: ""
+            // Active states use white on the selected blue key background; the
+            // different glyph and accessible label distinguish one-shot from lock.
+            shiftButton.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (upper) R.color.devkey_on_accent else R.color.devkey_text_primary
+                )
+            )
+            shiftButton.setTypeface(
+                null,
+                if (upper) Typeface.BOLD else Typeface.NORMAL
+            )
+        }
+        if (force || renderedUpper != upper) {
+            renderedUpper = upper
+            for (key in letterKeys) {
+                val text = if (upper) {
+                    key.base.uppercaseChar().toString()
+                } else {
+                    key.base.lowercaseChar().toString()
+                }
+                if (key.view.text.toString() != text) {
+                    key.view.text = text
+                }
+                // The hint must show exactly the symbol a long-press would send
+                // in the current shift state (never a different character).
+                val view = key.view
+                if (view is SymbolHintButton) {
+                    val hint = symbolForLetter(key.base, upper) ?: ""
+                    if (view.hintText != hint) {
+                        view.hintText = hint
+                    }
+                }
             }
         }
     }
@@ -705,23 +731,21 @@ class DevKeyService : InputMethodService() {
         if (!::emojiPanel.isInitialized || isEmojiPanelVisible) return
         clearCtrl()
         clearOneShotShift()
-        stopBackspaceRepeat()
-        cancelLongPressSymbol()
+        resetKeyboardTouches()
         isEmojiPanelVisible = true
         for (row in normalModeRows) {
             row.visibility = View.GONE
         }
         emojiPanel.visibility = View.VISIBLE
-        applyEmojiScale(currentKeyboardScale)
-        keyboardRoot.post { keyboardRoot.requestLayout() }
+        // Visibility changes already schedule the single needed layout pass.
     }
 
     private fun closeEmojiPanel() {
         if (!::emojiPanel.isInitialized || !isEmojiPanelVisible) return
+        resetKeyboardTouches()
         isEmojiPanelVisible = false
         emojiPanel.visibility = View.GONE
         restoreNormalRowsVisibility()
-        keyboardRoot.post { keyboardRoot.requestLayout() }
     }
 
     private fun restoreNormalRowsVisibility() {
@@ -730,35 +754,33 @@ class DevKeyService : InputMethodService() {
         }
     }
 
-    private fun applyKeyboardScalePreference() {
-        val scale = prefs.getFloat(
-            DevKeyPrefs.KEY_KEYBOARD_HEIGHT_SCALE,
-            DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
-        ).coerceIn(
-            DevKeyPrefs.MIN_KEYBOARD_HEIGHT_SCALE,
-            DevKeyPrefs.MAX_KEYBOARD_HEIGHT_SCALE
-        )
-        applyKeyboardScale(scale)
+    private fun applyKeyboardScalePreference(force: Boolean = false) {
+        applyKeyboardScale(readKeyboardScalePreference(), force)
     }
 
-    private fun applyKeyboardScale(scale: Float) {
+    private fun applyKeyboardScale(scale: Float, force: Boolean = false) {
+        if (hasAppliedScale && !force && currentKeyboardScale == scale) return
         currentKeyboardScale = scale
+        hasAppliedScale = true
+        var layoutChanged = false
         for (row in keyboardRows) {
             val params = row.view.layoutParams
             val newHeight = (row.baseHeightPx * scale).roundToInt().coerceAtLeast(1)
             if (params.height != newHeight) {
                 params.height = newHeight
                 row.view.layoutParams = params
+                layoutChanged = true
             }
         }
         for (metric in keyTextMetrics) {
-            metric.view.setTextSize(
-                TypedValue.COMPLEX_UNIT_PX,
-                metric.baseTextSizePx * scale
-            )
+            val newSize = metric.baseTextSizePx * scale
+            if (abs(metric.view.textSize - newSize) > 0.01f) {
+                metric.view.setTextSize(TypedValue.COMPLEX_UNIT_PX, newSize)
+            }
         }
         applyEmojiScale(scale)
-        if (::keyboardRoot.isInitialized) {
+        // Only ask for a layout pass when a scale value actually changed.
+        if (layoutChanged && ::keyboardRoot.isInitialized) {
             keyboardRoot.requestLayout()
         }
     }
@@ -773,9 +795,19 @@ class DevKeyService : InputMethodService() {
             }
         }
         if (emojiCellBaseHeightPx <= 0) return
+        if (appliedEmojiScale == scale) return
+        appliedEmojiScale = scale
         val cellHeight = (emojiCellBaseHeightPx * scale).roundToInt().coerceAtLeast(1)
+        val cellTextSizeSp = EMOJI_TEXT_SIZE_SP * scale
+        val targetTextPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            cellTextSizeSp,
+            resources.displayMetrics
+        )
         for (cell in emojiCells) {
-            cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_TEXT_SIZE_SP * scale)
+            if (abs(cell.textSize - targetTextPx) > 0.01f) {
+                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, cellTextSizeSp)
+            }
             val params = cell.layoutParams
             if (params.height != cellHeight) {
                 params.height = cellHeight

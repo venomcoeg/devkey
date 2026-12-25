@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.venomcoeg.devkey.DevKeyboardView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/keyboard_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -496,4 +496,4 @@
                 android:useDefaultMargins="false" />
         </ScrollView>
     </LinearLayout>
-</LinearLayout>
+</com.venomcoeg.devkey.DevKeyboardView>
