@@ -65,13 +65,17 @@ class DevKeyboardView @JvmOverloads constructor(
             }
         }
 
-        val repeatRunnable: Runnable = Runnable {
-            if (pointerStates.get(pointerId) !== this) return@Runnable
-            repeatScheduled = false
-            listener?.onKeyRepeat(key, pointerId)
-            if (pointerStates.get(pointerId) === this) {
-                repeatScheduled = true
-                handler.postDelayed(this.repeatRunnable, config.repeatIntervalMs)
+        val repeatRunnable: Runnable = RepeatRunnable(this)
+    }
+
+    private inner class RepeatRunnable(private val state: PointerState) : Runnable {
+        override fun run() {
+            if (pointerStates.get(state.pointerId) !== state) return
+            state.repeatScheduled = false
+            listener?.onKeyRepeat(state.key, state.pointerId)
+            if (pointerStates.get(state.pointerId) === state) {
+                state.repeatScheduled = true
+                handler.postDelayed(this, state.config.repeatIntervalMs)
             }
         }
     }
