@@ -38,7 +38,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val base: Char,
         val lowerText: String,
         val upperText: String,
-        val symbol: String
+        val primarySymbol: String,
+        val secondarySymbol: String
     )
     private data class KeyboardRow(val view: View, val baseHeightPx: Int)
     private data class KeyTextMetric(val view: Button, val baseTextSizePx: Float)
@@ -79,6 +80,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     private val letterKeyByView = HashMap<View, LetterKey>()
     private val charTextByView = HashMap<View, String>()
+    private val numberKeySuperscriptByView = HashMap<View, String>()
 
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
@@ -306,9 +308,16 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             return true
         }
+        val superscript = numberKeySuperscriptByView[key]
+        if (superscript != null) {
+            replaceLastCharWithSuperscript(superscript)
+            key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            return true
+        }
         val letter = letterKeyByView[key] ?: return false
         if (ctrlActive) return false
-        val symbol = letter.symbol
+        val useSecondary = shiftState != ShiftState.OFF
+        val symbol = if (useSecondary) letter.secondarySymbol else letter.primarySymbol
         if (symbol.isEmpty()) return false
         // The base letter is only committed on release, so a long press emits
         // the symbol alone and terminals never see the base letter.
@@ -382,6 +391,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         letterKeys.clear()
         letterKeyByView.clear()
         charTextByView.clear()
+        numberKeySuperscriptByView.clear()
         keyboardRows.clear()
         keyTextMetrics.clear()
         val keys = mutableListOf<Button>()
@@ -440,18 +450,21 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
                         "letter" -> {
                             val base = key.text.toString().lowercase(Locale.ROOT).firstOrNull()
                             if (base != null) {
-                                val symbol = LETTER_SYMBOLS[base].orEmpty().take(1)
+                                val symbols = LETTER_SYMBOLS[base].orEmpty()
+                                val primary = symbols.take(1)
+                                val secondary = if (symbols.length > 1) symbols.substring(1) else primary
                                 val letter = LetterKey(
                                     view = key,
                                     base = base,
                                     lowerText = base.lowercaseChar().toString(),
                                     upperText = base.uppercaseChar().toString(),
-                                    symbol = symbol
+                                    primarySymbol = primary,
+                                    secondarySymbol = secondary
                                 )
                                 letterKeys.add(letter)
                                 letterKeyByView[key] = letter
                                 if (key is SymbolHintButton) {
-                                    key.hintText = symbol
+                                    key.hintText = primary
                                 }
                                 key.isLongClickable = false
                                 keyboardView.registerKey(
@@ -461,8 +474,25 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
                             }
                         }
                         "char" -> {
-                            charTextByView[key] = key.text.toString()
-                            keyboardView.registerKey(key)
+                            val text = key.text.toString()
+                            charTextByView[key] = text
+                            val digit = text.firstOrNull()
+                            val superscript = if (
+                                (key.parent as? View)?.id == R.id.number_row && digit != null
+                            ) {
+                                NUMBER_SUPERSCRIPTS[digit]
+                            } else {
+                                null
+                            }
+                            if (superscript != null) {
+                                numberKeySuperscriptByView[key] = superscript
+                                keyboardView.registerKey(
+                                    key,
+                                    longPressDelayMs = LONG_PRESS_DELAY_MS
+                                )
+                            } else {
+                                keyboardView.registerKey(key)
+                            }
                         }
                     }
                 }
@@ -599,6 +629,17 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         // is unreliable in terminals like Termux.
         ic.commitText(symbol, 1)
         clearOneShotShift()
+    }
+
+    private fun replaceLastCharWithSuperscript(superscript: String) {
+        val ic = currentInputConnection ?: return
+        // Number keys keep committing their digit on ACTION_DOWN for instant
+        // response; a long press swaps that just-typed digit for the
+        // superscript variant atomically.
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText(superscript, 1)
+        ic.endBatchEdit()
     }
 
     private fun sendCtrlLetter(letter: Char) {
@@ -744,6 +785,12 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             for (key in letterKeys) {
                 val view = key.view
                 view.text = if (upper) key.upperText else key.lowerText
+                if (view is SymbolHintButton) {
+                    val hint = if (upper) key.secondarySymbol else key.primarySymbol
+                    if (view.hintText != hint) {
+                        view.hintText = hint
+                    }
+                }
             }
         }
     }
@@ -1070,19 +1117,34 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         private const val EMOJI_TEXT_SIZE_SP = 24f
         private const val GRAPHEME_LOOKBEHIND_CHARS = 64
 
+        // Long-press superscript variants for the permanent number row.
+        private val NUMBER_SUPERSCRIPTS = mapOf(
+            '1' to "¹",
+            '2' to "²",
+            '3' to "³",
+            '4' to "⁴",
+            '5' to "⁵",
+            '6' to "⁶",
+            '7' to "⁷",
+            '8' to "⁸",
+            '9' to "⁹",
+            '0' to "⁰"
+        )
+
         // Long-press symbol mapping for each letter key.
-        // Row 1 = digits, row 2 = symbols, row 3 = symbols.
+        // QWERTY row keeps the original coding symbols (two-char pairs:
+        // primary = long-press, secondary = Shift + long-press).
         private val LETTER_SYMBOLS = mapOf(
-            'q' to "1",
-            'w' to "2",
-            'e' to "3",
-            'r' to "4",
-            't' to "5",
-            'y' to "6",
-            'u' to "7",
-            'i' to "8",
-            'o' to "9",
-            'p' to "0",
+            'q' to "{}",
+            'w' to "[]",
+            'e' to "<>",
+            'r' to "()",
+            't' to "/",
+            'y' to "\\",
+            'u' to "|",
+            'i' to "~",
+            'o' to "`",
+            'p' to "@",
             'a' to "@",
             's' to "#",
             'd' to "$",
