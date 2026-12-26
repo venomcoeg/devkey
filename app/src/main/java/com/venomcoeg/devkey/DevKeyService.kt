@@ -3,7 +3,6 @@ package com.venomcoeg.devkey
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.util.TypedValue
@@ -34,15 +33,27 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     private enum class ShiftState { OFF, SHIFT_ONCE, CAPS_LOCK }
 
-    private data class LetterKey(val view: Button, val base: Char)
+    private data class LetterKey(
+        val view: Button,
+        val base: Char,
+        val lowerText: String,
+        val upperText: String,
+        val primarySymbol: String,
+        val secondarySymbol: String
+    )
     private data class KeyboardRow(val view: View, val baseHeightPx: Int)
     private data class KeyTextMetric(val view: Button, val baseTextSizePx: Float)
 
     private val graphemeIterator: BreakIterator = BreakIterator.getCharacterInstance()
 
-    private val prefs: SharedPreferences by lazy {
-        applicationContext.getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
-    }
+    private lateinit var prefs: SharedPreferences
+    private var cachedKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
+    private val preferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == DevKeyPrefs.KEY_KEYBOARD_HEIGHT_SCALE) {
+                cachedKeyboardScale = readKeyboardScalePreference()
+            }
+        }
 
     private lateinit var keyboardRoot: View
     private lateinit var emojiPanel: View
@@ -51,17 +62,24 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private lateinit var shiftSelectButton: Button
     private lateinit var ctrlButton: Button
 
+    private var shiftTextColorOn = 0
+    private var shiftTextColorOff = 0
+    private var shiftDescOff = ""
+    private var shiftDescOnce = ""
+    private var shiftDescCaps = ""
+
     private val letterKeys = mutableListOf<LetterKey>()
     private val keyboardRows = mutableListOf<KeyboardRow>()
     private val keyTextMetrics = mutableListOf<KeyTextMetric>()
     private val normalModeRows = mutableListOf<View>()
     private val emojiCells = mutableListOf<TextView>()
 
-    private val letterBaseByView = HashMap<View, Char>()
+    private val letterKeyByView = HashMap<View, LetterKey>()
     private val charTextByView = HashMap<View, String>()
 
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
+    private var emojiGridPopulated = false
     private var currentKeyboardScale = DevKeyPrefs.DEFAULT_KEYBOARD_HEIGHT_SCALE
     private var hasAppliedScale = false
     private var appliedEmojiScale = Float.NaN
@@ -78,6 +96,13 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private var renderedUpper: Boolean? = null
 
     private var lastShiftTapTime = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = applicationContext.getSharedPreferences(DevKeyPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        cachedKeyboardScale = readKeyboardScalePreference()
+        prefs.registerOnSharedPreferenceChangeListener(preferenceChangeListener)
+    }
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -138,6 +163,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     override fun onDestroy() {
         resetInputSessionState()
+        if (::prefs.isInitialized) {
+            prefs.unregisterOnSharedPreferenceChangeListener(preferenceChangeListener)
+        }
         super.onDestroy()
     }
 
@@ -179,7 +207,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     private fun refreshKeyboardScaleIfNeeded() {
         if (!::keyboardRoot.isInitialized) return
-        val scale = readKeyboardScalePreference()
+        val scale = cachedKeyboardScale
         val metrics = resources.displayMetrics
         val orientation = resources.configuration.orientation
         val geometryChanged = metrics.widthPixels != lastDisplayWidthPx ||
@@ -235,8 +263,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             R.id.key_toggle_emoji -> openEmojiPanel()
             R.id.emoji_abc_button -> closeEmojiPanel()
             else -> {
-                val base = letterBaseByView[key] ?: return
-                onLetterKey(base)
+                val letter = letterKeyByView[key] ?: return
+                onLetterKey(letter)
             }
         }
     }
@@ -253,10 +281,11 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             return true
         }
-        val base = letterBaseByView[key] ?: return false
+        val letter = letterKeyByView[key] ?: return false
         if (ctrlActive) return false
         val useSecondary = shiftState != ShiftState.OFF
-        val symbol = symbolForLetter(base, useSecondary) ?: return false
+        val symbol = if (useSecondary) letter.secondarySymbol else letter.primarySymbol
+        if (symbol.isEmpty()) return false
         // The base letter is only committed on release, so a long press emits
         // the symbol alone and terminals never see the base letter.
         commitLongPressSymbol(symbol)
@@ -286,6 +315,18 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         renderedUpper = null
         hasAppliedScale = false
         appliedEmojiScale = Float.NaN
+        emojiGridPopulated = false
+        val density = resources.displayMetrics.density
+        emojiPanelBaseHeightPx = (EMOJI_PANEL_BASE_HEIGHT_DP * density).roundToInt()
+        emojiCellBaseHeightPx = (EMOJI_CELL_HEIGHT_DP * density).roundToInt()
+        emojiGrid.removeAllViews()
+        emojiCells.clear()
+
+        shiftTextColorOn = ContextCompat.getColor(this, R.color.devkey_on_accent)
+        shiftTextColorOff = ContextCompat.getColor(this, R.color.devkey_text_primary)
+        shiftDescOff = getString(R.string.shift_key_off_description)
+        shiftDescOnce = getString(R.string.shift_key_once_description)
+        shiftDescCaps = getString(R.string.shift_key_caps_lock_description)
 
         normalModeRows.clear()
         val rootGroup = root as? ViewGroup
@@ -299,7 +340,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         }
 
         letterKeys.clear()
-        letterBaseByView.clear()
+        letterKeyByView.clear()
         charTextByView.clear()
         keyboardRows.clear()
         keyTextMetrics.clear()
@@ -309,7 +350,6 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             keyTextMetrics.add(KeyTextMetric(key, key.textSize))
         }
         collectKeyboardRows(root)
-        populateEmojiGrid()
 
         for (key in keys) {
             key.isHapticFeedbackEnabled = true
@@ -355,10 +395,21 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
                         "letter" -> {
                             val base = key.text.toString().lowercase(Locale.ROOT).firstOrNull()
                             if (base != null) {
-                                letterKeys.add(LetterKey(key, base))
-                                letterBaseByView[key] = base
+                                val symbols = LETTER_SYMBOLS[base].orEmpty()
+                                val primary = symbols.take(1)
+                                val secondary = if (symbols.length > 1) symbols.substring(1) else primary
+                                val letter = LetterKey(
+                                    view = key,
+                                    base = base,
+                                    lowerText = base.lowercaseChar().toString(),
+                                    upperText = base.uppercaseChar().toString(),
+                                    primarySymbol = primary,
+                                    secondarySymbol = secondary
+                                )
+                                letterKeys.add(letter)
+                                letterKeyByView[key] = letter
                                 if (key is SymbolHintButton) {
-                                    key.hintText = LETTER_SYMBOLS[base] ?: ""
+                                    key.hintText = primary
                                 }
                                 key.isLongClickable = false
                                 keyboardView.registerKey(
@@ -389,21 +440,22 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     }
 
     private fun populateEmojiGrid() {
-        emojiGrid.removeAllViews()
-        emojiCells.clear()
-        appliedEmojiScale = Float.NaN
+        if (emojiGridPopulated) return
+        emojiGridPopulated = true
 
         val density = resources.displayMetrics.density
         val margin = (EMOJI_CELL_MARGIN_DP * density).roundToInt().coerceAtLeast(0)
         val textColor = ContextCompat.getColor(this, R.color.devkey_text_primary)
-        emojiPanelBaseHeightPx = (EMOJI_PANEL_BASE_HEIGHT_DP * density).roundToInt()
-        emojiCellBaseHeightPx = (EMOJI_CELL_HEIGHT_DP * density).roundToInt()
+        val scale = currentKeyboardScale
+        val cellHeight = (emojiCellBaseHeightPx * scale).roundToInt().coerceAtLeast(1)
+        val cellTextSizeSp = EMOJI_TEXT_SIZE_SP * scale
+        appliedEmojiScale = scale
 
         for (emoji in EMOJIS) {
             val cell = TextView(this).apply {
                 text = emoji
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_TEXT_SIZE_SP)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, cellTextSizeSp)
                 setTextColor(textColor)
                 setBackground(ContextCompat.getDrawable(this@DevKeyService, R.drawable.key_background))
                 isClickable = true
@@ -414,7 +466,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             }
             val params = GridLayout.LayoutParams().apply {
                 width = 0
-                height = emojiCellBaseHeightPx
+                height = cellHeight
                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                 setMargins(margin, margin, margin, margin)
             }
@@ -460,19 +512,19 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         clearOneShotShift()
     }
 
-    private fun onLetterKey(base: Char): Boolean {
+    private fun onLetterKey(letter: LetterKey): Boolean {
         if (ctrlActive) {
             ctrlActive = false
             updateCtrlState()
-            sendCtrlLetter(base)
+            sendCtrlLetter(letter.base)
             return false
         }
 
         val ic = currentInputConnection ?: return false
         val text = if (shiftState == ShiftState.OFF) {
-            base.lowercaseChar().toString()
+            letter.lowerText
         } else {
-            base.uppercaseChar().toString()
+            letter.upperText
         }
         ic.commitText(text, 1)
 
@@ -492,15 +544,6 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         // is unreliable in terminals like Termux.
         ic.commitText(symbol, 1)
         clearOneShotShift()
-    }
-
-    private fun symbolForLetter(base: Char, useSecondary: Boolean): String? {
-        val symbols = LETTER_SYMBOLS[base] ?: return null
-        return if (useSecondary && symbols.length > 1) {
-            symbols.substring(1)
-        } else {
-            symbols.substring(0, 1)
-        }
     }
 
     private fun sendCtrlLetter(letter: Char) {
@@ -624,42 +667,35 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             if (shiftButton.text.toString() != glyph) {
                 shiftButton.text = glyph
             }
-            shiftButton.contentDescription = getString(
-                when (shiftState) {
-                    ShiftState.OFF -> R.string.shift_key_off_description
-                    ShiftState.SHIFT_ONCE -> R.string.shift_key_once_description
-                    ShiftState.CAPS_LOCK -> R.string.shift_key_caps_lock_description
-                }
-            )
+            val description = when (shiftState) {
+                ShiftState.OFF -> shiftDescOff
+                ShiftState.SHIFT_ONCE -> shiftDescOnce
+                ShiftState.CAPS_LOCK -> shiftDescCaps
+            }
+            if (shiftButton.contentDescription?.toString() != description) {
+                shiftButton.contentDescription = description
+            }
             // Active states use white on the selected blue key background; the
             // different glyph and accessible label distinguish one-shot from lock.
-            shiftButton.setTextColor(
-                ContextCompat.getColor(
-                    this,
-                    if (upper) R.color.devkey_on_accent else R.color.devkey_text_primary
-                )
-            )
-            shiftButton.setTypeface(
-                null,
-                if (upper) Typeface.BOLD else Typeface.NORMAL
-            )
+            val textColor = if (upper) shiftTextColorOn else shiftTextColorOff
+            if (shiftButton.currentTextColor != textColor) {
+                shiftButton.setTextColor(textColor)
+            }
+            // Fake bold changes only the paint, avoiding TextView.setTypeface()
+            // which calls requestLayout() on the whole keyboard root every time
+            // Shift / Caps Lock toggles.
+            shiftButton.paint.isFakeBoldText = upper
+            shiftButton.invalidate()
         }
         if (force || renderedUpper != upper) {
             renderedUpper = upper
             for (key in letterKeys) {
-                val text = if (upper) {
-                    key.base.uppercaseChar().toString()
-                } else {
-                    key.base.lowercaseChar().toString()
-                }
-                if (key.view.text.toString() != text) {
-                    key.view.text = text
-                }
+                val view = key.view
+                view.text = if (upper) key.upperText else key.lowerText
                 // The hint must show exactly the symbol a long-press would send
                 // in the current shift state (never a different character).
-                val view = key.view
                 if (view is SymbolHintButton) {
-                    val hint = symbolForLetter(key.base, upper) ?: ""
+                    val hint = if (upper) key.secondarySymbol else key.primarySymbol
                     if (view.hintText != hint) {
                         view.hintText = hint
                     }
@@ -690,9 +726,6 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             lastShiftTapTime = if (doubleTap || shiftState == ShiftState.OFF) 0L else now
         }
         updateShiftState()
-        if (::shiftButton.isInitialized) {
-            shiftButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
     }
 
     private fun toggleShiftSelect() {
@@ -736,6 +769,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         clearCtrl()
         clearOneShotShift()
         resetKeyboardTouches()
+        populateEmojiGrid()
+        applyEmojiScale(currentKeyboardScale)
         isEmojiPanelVisible = true
         for (row in normalModeRows) {
             row.visibility = View.GONE
@@ -759,7 +794,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     }
 
     private fun applyKeyboardScalePreference(force: Boolean = false) {
-        applyKeyboardScale(readKeyboardScalePreference(), force)
+        applyKeyboardScale(cachedKeyboardScale, force)
     }
 
     private fun applyKeyboardScale(scale: Float, force: Boolean = false) {
@@ -808,6 +843,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             cellTextSizeSp,
             resources.displayMetrics
         )
+        var cellsLayoutChanged = false
         for (cell in emojiCells) {
             if (abs(cell.textSize - targetTextPx) > 0.01f) {
                 cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, cellTextSizeSp)
@@ -815,8 +851,11 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             val params = cell.layoutParams
             if (params.height != cellHeight) {
                 params.height = cellHeight
-                cell.layoutParams = params
+                cellsLayoutChanged = true
             }
+        }
+        if (cellsLayoutChanged && emojiGridPopulated) {
+            emojiGrid.requestLayout()
         }
     }
 

@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.util.SparseArray
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -85,6 +86,7 @@ class DevKeyboardView @JvmOverloads constructor(
     private val keyConfigs = HashMap<View, KeyConfig>()
     private val pointerStates = SparseArray<PointerState>()
     private val pressCounts = HashMap<View, Int>()
+    private var pendingDownKey: View? = null
 
     fun setKeyListener(listener: Listener?) {
         this.listener = listener
@@ -122,6 +124,7 @@ class DevKeyboardView @JvmOverloads constructor(
         }
         handler.removeCallbacksAndMessages(null)
         pointerStates.clear()
+        pendingDownKey = null
         if (pressCounts.isNotEmpty()) {
             for (key in pressCounts.keys) {
                 if (key.isPressed) key.isPressed = false
@@ -141,11 +144,15 @@ class DevKeyboardView @JvmOverloads constructor(
                 // Take over only when the touch starts on a registered key.
                 // Touches on the emoji grid/ScrollView stay with the children
                 // so scrolling and emoji tap handling keep working.
-                return findTargetAt(ev.x, ev.y) != null
+                val key = findTargetAt(ev.x, ev.y)
+                pendingDownKey = key
+                return key != null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = ev.actionIndex
-                return findTargetAt(ev.getX(index), ev.getY(index)) != null
+                val key = findTargetAt(ev.getX(index), ev.getY(index))
+                pendingDownKey = key
+                return key != null
             }
             else -> {
                 // Keep an already-owned gesture stream in this view.
@@ -162,7 +169,10 @@ class DevKeyboardView @JvmOverloads constructor(
                 val pointerId = event.getPointerId(index)
                 val x = event.getX(index)
                 val y = event.getY(index)
-                val key = findTargetAt(x, y)
+                // Reuse the hit-test result from onInterceptTouchEvent for this
+                // event so a key press only walks the view tree once.
+                val key = pendingDownKey ?: findTargetAt(x, y)
+                pendingDownKey = null
                 if (key != null) {
                     handlePointerDown(pointerId, key)
                     return true
@@ -209,6 +219,9 @@ class DevKeyboardView @JvmOverloads constructor(
         fillBoundsInRoot(key, state)
         pointerStates.put(pointerId, state)
 
+        // Light, non-blocking haptic on key down (respects system haptic
+        // settings); long-press still fires its own stronger feedback.
+        key.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         setKeyPressed(key, true)
         listener?.onKeyDown(key, pointerId)
 
