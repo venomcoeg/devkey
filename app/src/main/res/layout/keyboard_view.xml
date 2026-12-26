@@ -161,8 +161,72 @@
             android:text="0" />
     </LinearLayout>
 
+    <!-- Halaman simbol (?123) — tampil menggantikan baris huruf saat Sft 1x -->
+    <LinearLayout
+        android:id="@+id/symbol_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_at" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="#" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="$" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="_" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="&amp;" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="-" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="+" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="(" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text=")" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="*" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_quote" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_apostrophe" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text=":" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text=";" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="!" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_question" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="~" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="|" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="/" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_backslash" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="[" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="]" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="{" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="}" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="&lt;" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="&gt;" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="=" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="@string/key_percent" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="^" />
+            <Button style="@style/Widget.DevKey.Key" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="`" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Baris 3: QWERTY baris atas -->
     <LinearLayout
+        android:id="@+id/row_qwerty"
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:baselineAligned="false"
@@ -241,6 +305,7 @@
 
     <!-- Baris 4: ASDF baris tengah -->
     <LinearLayout
+        android:id="@+id/row_asdf"
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:baselineAligned="false"
@@ -312,6 +377,7 @@
 
     <!-- Baris 5: ZXCV baris bawah + Shift & Backspace -->
     <LinearLayout
+        android:id="@+id/row_zxcv"
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:baselineAligned="false"
@@ -433,11 +499,93 @@
             android:text="." />
 
         <Button
+            android:id="@+id/symbol_backspace"
+            style="@style/Widget.DevKey.AccentKey"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.3"
+            android:contentDescription="@string/numpad_backspace_description"
+            android:text="⌫"
+            android:textSize="24sp"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/key_enter"
             style="@style/Widget.DevKey.AccentKey"
             android:layout_width="0dp"
             android:layout_weight="1.6"
             android:text="⏎" />
+    </LinearLayout>
+
+    <!-- Dialpad angka untuk input PIN / nomor telepon -->
+    <LinearLayout
+        android:id="@+id/numpad_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="1" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="2" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="3" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="4" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="5" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="6" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="7" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="8" />
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="9" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/numpad_backspace"
+                style="@style/Widget.DevKey.AccentKey"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:contentDescription="@string/numpad_backspace_description"
+                android:text="⌫"
+                android:textSize="24sp" />
+
+            <Button style="@style/Widget.DevKey.DialKey" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:tag="char" android:text="0" />
+
+            <Button
+                android:id="@+id/numpad_enter"
+                style="@style/Widget.DevKey.AccentKey"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:contentDescription="@string/numpad_enter_description"
+                android:text="⏎"
+                android:textSize="24sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout

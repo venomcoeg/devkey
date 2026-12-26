@@ -18,6 +18,8 @@
     <string name="shift_key_off_description">Shift mati</string>
     <string name="shift_key_once_description">Shift untuk satu huruf</string>
     <string name="shift_key_caps_lock_description">Caps Lock aktif</string>
+    <string name="numpad_backspace_description">Hapus</string>
+    <string name="numpad_enter_description">Enter / Selesai</string>
     <string name="emoji_panel_title">Emoji</string>
     <string name="emoji_abc">ABC</string>
     <string name="emoji_backspace">Backspace</string>
