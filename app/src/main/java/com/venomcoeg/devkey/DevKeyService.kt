@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.util.SparseLongArray
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -81,6 +82,13 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private val letterKeyByView = HashMap<View, LetterKey>()
     private val charTextByView = HashMap<View, String>()
     private val numberKeySuperscriptByView = HashMap<View, String>()
+
+    // Monotonic counter bumped whenever this IME mutates text/selection.
+    // Number-key long press only swaps the committed digit for its
+    // superscript when no other key action happened in between (guards
+    // against multi-touch typing, backspace, cursor moves, etc.).
+    private var inputGeneration = 0L
+    private val numberKeyCommitGeneration = SparseLongArray()
 
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
@@ -195,6 +203,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         ctrlActive = false
         isEmojiPanelVisible = false
         isSymbolPageVisible = false
+        numberKeyCommitGeneration.clear()
         if (::shiftButton.isInitialized) {
             updateShiftState()
             updateCtrlState()
@@ -245,8 +254,12 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     }
 
     override fun onKeyDown(key: View, pointerId: Int) {
-        // Any other key breaks the Sft double-tap window, so typing a symbol
-        // then tapping Sft to return to letters never turns into a double tap.
+        // Any other key breaks the double-tap windows, so pressing a key
+        // between two taps never turns into a double tap (Shift/Caps Lock
+        // or Sft sticky Shift).
+        if (key.id != R.id.key_shift) {
+            lastShiftTapTime = 0L
+        }
         if (key.id != R.id.key_shift_select) {
             lastSftTapTime = 0L
         }
@@ -267,14 +280,17 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             R.id.emoji_abc_button -> Unit
             else -> {
                 val text = charTextByView[key]
-                if (text != null) {
-                    onCharacterKey(text)
+                if (text != null && onCharacterKey(text) &&
+                    numberKeySuperscriptByView.containsKey(key)
+                ) {
+                    numberKeyCommitGeneration.put(pointerId, inputGeneration)
                 }
             }
         }
     }
 
     override fun onKeyUp(key: View, pointerId: Int) {
+        numberKeyCommitGeneration.delete(pointerId)
         when (key.id) {
             R.id.key_shift -> onShiftKey()
             R.id.key_shift_select -> onSftKeyTap()
@@ -310,7 +326,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         }
         val superscript = numberKeySuperscriptByView[key]
         if (superscript != null) {
-            replaceLastCharWithSuperscript(superscript)
+            val commitGeneration = numberKeyCommitGeneration.get(pointerId, -1L)
+            numberKeyCommitGeneration.delete(pointerId)
+            replaceLastCharWithSuperscript(superscript, commitGeneration)
             key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             return true
         }
@@ -554,6 +572,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         clearOneShotShift()
         val ic = currentInputConnection ?: return
         ic.commitText(emoji, 1)
+        inputGeneration++
     }
 
     private fun collectButtons(view: View, out: MutableList<Button>) {
@@ -590,11 +609,13 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         }
     }
 
-    private fun onCharacterKey(text: String) {
+    private fun onCharacterKey(text: String): Boolean {
         clearCtrl()
-        val ic = currentInputConnection ?: return
+        val ic = currentInputConnection ?: return false
         ic.commitText(text, 1)
+        inputGeneration++
         clearOneShotShift()
+        return true
     }
 
     private fun onLetterKey(letter: LetterKey): Boolean {
@@ -612,6 +633,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             letter.upperText
         }
         ic.commitText(text, 1)
+        inputGeneration++
 
         if (shiftState == ShiftState.SHIFT_ONCE) {
             shiftState = ShiftState.OFF
@@ -628,18 +650,33 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         // send exactly one symbol - no deleteSurroundingText needed, which
         // is unreliable in terminals like Termux.
         ic.commitText(symbol, 1)
+        inputGeneration++
         clearOneShotShift()
     }
 
-    private fun replaceLastCharWithSuperscript(superscript: String) {
+    private fun replaceLastCharWithSuperscript(
+        superscript: String,
+        commitGeneration: Long
+    ) {
         val ic = currentInputConnection ?: return
         // Number keys keep committing their digit on ACTION_DOWN for instant
         // response; a long press swaps that just-typed digit for the
-        // superscript variant atomically.
-        ic.beginBatchEdit()
-        ic.deleteSurroundingText(1, 0)
-        ic.commitText(superscript, 1)
-        ic.endBatchEdit()
+        // superscript variant atomically. Only delete when this IME has not
+        // performed any other text/selection action since the digit commit
+        // (multi-touch typing, backspace, cursor arrow, etc.); otherwise a
+        // blind deleteSurroundingText could remove an unrelated character.
+        if (commitGeneration >= 0L && commitGeneration == inputGeneration) {
+            ic.beginBatchEdit()
+            try {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(superscript, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+        } else {
+            ic.commitText(superscript, 1)
+        }
+        inputGeneration++
     }
 
     private fun sendCtrlLetter(letter: Char) {
@@ -653,6 +690,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         ic.sendKeyEvent(
             KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
         )
+        inputGeneration++
     }
 
     private fun sendCtrlShortcut(keyCode: Int) {
@@ -667,6 +705,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         ic.sendKeyEvent(
             KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState)
         )
+        inputGeneration++
     }
 
     private fun sendSpecialKey(keyCode: Int) {
@@ -676,6 +715,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val now = SystemClock.uptimeMillis()
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        inputGeneration++
     }
 
     private fun sendEnterOrDefaultAction() {
@@ -684,7 +724,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         // Dialpad "Enter / Selesai": trigger the editor's IME action (Done,
         // Next, Search, ...) when the field defines one, otherwise send a
         // plain Enter key event.
-        if (!sendDefaultEditorAction(true)) {
+        if (sendDefaultEditorAction(true)) {
+            inputGeneration++
+        } else {
             sendSpecialKey(KeyEvent.KEYCODE_ENTER)
         }
     }
@@ -718,6 +760,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
                     val text = clip.getItemAt(0)?.coerceToText(this)?.toString()
                     if (!text.isNullOrEmpty()) {
                         ic.commitText(text, 1)
+                        inputGeneration++
                         return
                     }
                 }
@@ -750,6 +793,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
             ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
         }
+        inputGeneration++
     }
 
     private fun deleteBackward() {
@@ -758,11 +802,13 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
+            inputGeneration++
             return
         }
         val before = ic.getTextBeforeCursor(GRAPHEME_LOOKBEHIND_CHARS, 0)?.toString()
         if (before.isNullOrEmpty()) {
             ic.deleteSurroundingText(1, 0)
+            inputGeneration++
             return
         }
         graphemeIterator.setText(before)
@@ -770,6 +816,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val start = graphemeIterator.previous()
         val count = (end - start).coerceAtLeast(1)
         ic.deleteSurroundingText(count, 0)
+        inputGeneration++
     }
 
     private fun updateShiftState(force: Boolean = false) {
@@ -894,9 +941,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             // The first tap already toggled the page; a double tap should end
             // on the letter page with sticky Shift toggled instead.
             if (isSymbolPageVisible) {
-                isSymbolPageVisible = false
-                updateKeyboardViewVisibility()
-                updateSftButtonVisual()
+                setSymbolPageVisible(false)
             }
             toggleStickyShift()
         } else {
@@ -910,8 +955,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         shiftState = if (turnOn) ShiftState.CAPS_LOCK else ShiftState.OFF
         lastShiftTapTime = 0L
         if (turnOn && isSymbolPageVisible) {
-            isSymbolPageVisible = false
-            updateKeyboardViewVisibility()
+            setSymbolPageVisible(false)
         }
         updateShiftState()
     }
@@ -962,6 +1006,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
 
     private fun setSymbolPageVisible(visible: Boolean) {
         if (isNumpadMode || isSymbolPageVisible == visible) return
+        // Cancel any pointer still held on the page that is about to be
+        // hidden so it cannot fire a stale key-up or long-press later.
+        resetKeyboardTouches()
         isSymbolPageVisible = visible
         updateKeyboardViewVisibility()
         updateSftButtonVisual()

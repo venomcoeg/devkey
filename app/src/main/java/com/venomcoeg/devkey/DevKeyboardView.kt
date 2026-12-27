@@ -56,26 +56,17 @@ class DevKeyboardView @JvmOverloads constructor(
         var right = 0f
         var bottom = 0f
         var longPressFired = false
-        var repeatScheduled = false
-
-        val longPressRunnable: Runnable = Runnable {
-            if (pointerStates.get(pointerId) !== this) return@Runnable
-            if (longPressFired) return@Runnable
-            if (listener?.onKeyLongPress(key, pointerId) == true) {
-                longPressFired = true
-            }
-        }
-
-        val repeatRunnable: Runnable = RepeatRunnable(this)
+        // Created only for keys that opt in to long-press/repeat, avoiding
+        // unused Runnable allocations on every normal tap.
+        var longPressRunnable: Runnable? = null
+        var repeatRunnable: RepeatRunnable? = null
     }
 
     private inner class RepeatRunnable(private val state: PointerState) : Runnable {
         override fun run() {
             if (pointerStates.get(state.pointerId) !== state) return
-            state.repeatScheduled = false
             listener?.onKeyRepeat(state.key, state.pointerId)
             if (pointerStates.get(state.pointerId) === state) {
-                state.repeatScheduled = true
                 handler.postDelayed(this, state.config.repeatIntervalMs)
             }
         }
@@ -116,11 +107,7 @@ class DevKeyboardView @JvmOverloads constructor(
      */
     fun resetTouchState() {
         for (i in 0 until pointerStates.size()) {
-            val state = pointerStates.valueAt(i)
-            state.longPressFired = false
-            state.repeatScheduled = false
-            handler.removeCallbacks(state.longPressRunnable)
-            handler.removeCallbacks(state.repeatRunnable)
+            cancelPointerCallbacks(pointerStates.valueAt(i))
         }
         handler.removeCallbacksAndMessages(null)
         pointerStates.clear()
@@ -155,8 +142,12 @@ class DevKeyboardView @JvmOverloads constructor(
                 return key != null
             }
             else -> {
-                // Keep an already-owned gesture stream in this view.
-                return pointerStates.size() > 0
+                // A gesture owned by a child (emoji grid) must keep receiving
+                // its moves so scrolling works even while another pointer is
+                // holding a key. Key gestures are already routed to
+                // onTouchEvent once ACTION_DOWN is intercepted.
+                pendingDownKey = null
+                return false
             }
         }
     }
@@ -225,21 +216,32 @@ class DevKeyboardView @JvmOverloads constructor(
         setKeyPressed(key, true)
         listener?.onKeyDown(key, pointerId)
 
+        // The listener may have reset touch state (for example when a key
+        // changes the visible panel); do not schedule timers for a dead pointer.
+        if (pointerStates.get(pointerId) !== state) return
+
         if (config.longPressDelayMs > 0L) {
-            handler.postDelayed(state.longPressRunnable, config.longPressDelayMs)
+            val longPress = Runnable {
+                if (pointerStates.get(pointerId) !== state) return@Runnable
+                if (state.longPressFired) return@Runnable
+                if (listener?.onKeyLongPress(key, pointerId) == true) {
+                    state.longPressFired = true
+                }
+            }
+            state.longPressRunnable = longPress
+            handler.postDelayed(longPress, config.longPressDelayMs)
         }
         if (config.repeatDelayMs > 0L) {
-            state.repeatScheduled = true
-            handler.postDelayed(state.repeatRunnable, config.repeatDelayMs)
+            val repeat = RepeatRunnable(state)
+            state.repeatRunnable = repeat
+            handler.postDelayed(repeat, config.repeatDelayMs)
         }
     }
 
     private fun handlePointerUp(pointerId: Int, x: Float, y: Float) {
         val state = pointerStates.get(pointerId) ?: return
         pointerStates.remove(pointerId)
-        state.repeatScheduled = false
-        handler.removeCallbacks(state.longPressRunnable)
-        handler.removeCallbacks(state.repeatRunnable)
+        cancelPointerCallbacks(state)
         setKeyPressed(state.key, false)
         val insideKey = x >= state.left && x < state.right &&
             y >= state.top && y < state.bottom
@@ -251,10 +253,13 @@ class DevKeyboardView @JvmOverloads constructor(
     private fun cancelPointer(state: PointerState) {
         if (pointerStates.get(state.pointerId) !== state) return
         pointerStates.remove(state.pointerId)
-        state.repeatScheduled = false
-        handler.removeCallbacks(state.longPressRunnable)
-        handler.removeCallbacks(state.repeatRunnable)
+        cancelPointerCallbacks(state)
         setKeyPressed(state.key, false)
+    }
+
+    private fun cancelPointerCallbacks(state: PointerState) {
+        state.longPressRunnable?.let { handler.removeCallbacks(it) }
+        state.repeatRunnable?.let { handler.removeCallbacks(it) }
     }
 
     private fun setKeyPressed(key: View, pressed: Boolean) {
@@ -281,13 +286,15 @@ class DevKeyboardView @JvmOverloads constructor(
         var current: View = key
         while (true) {
             val parent = current.parent as? View ?: break
+            // Stop before adding this view's own offset: MotionEvent
+            // coordinates in onTouchEvent are relative to this view.
+            if (parent === this) break
             val offsetX = parent.left - parent.scrollX
             val offsetY = parent.top - parent.scrollY
             left += offsetX
             top += offsetY
             right += offsetX
             bottom += offsetY
-            if (parent === this) break
             current = parent
         }
         state.left = left
@@ -302,6 +309,11 @@ class DevKeyboardView @JvmOverloads constructor(
         for (i in group.childCount - 1 downTo 0) {
             val child = group.getChildAt(i)
             if (child.visibility != View.VISIBLE) continue
+            // Emoji cells are normal clickable views, not registered keys.
+            // Skip the scroll container instead of walking ~100 cells on
+            // every touch down; its top-bar buttons are siblings and stay
+            // reachable through the normal path.
+            if (child.id == R.id.emoji_scroll) continue
             val childX = x + group.scrollX - child.left
             val childY = y + group.scrollY - child.top
             if (childX < 0f || childY < 0f ||
