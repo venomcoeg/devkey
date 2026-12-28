@@ -46,27 +46,39 @@ class DevKeyboardView @JvmOverloads constructor(
         val repeatIntervalMs: Long = 0L
     )
 
-    private inner class PointerState(
-        val pointerId: Int,
-        val key: View,
-        val config: KeyConfig
-    ) {
+    /**
+     * Reusable per-pointer state. Instances are pooled so fast typing does
+     * not allocate a fresh state object and timer Runnable on every key tap
+     * (fewer GC pauses while typing).
+     */
+    private inner class PointerState {
+        var pointerId: Int = -1
+        lateinit var key: View
+        lateinit var config: KeyConfig
         var left = 0f
         var top = 0f
         var right = 0f
         var bottom = 0f
         var longPressFired = false
-        // Created only for keys that opt in to long-press/repeat, avoiding
-        // unused Runnable allocations on every normal tap.
+        // Created lazily only for keys that opt in to long-press/repeat and
+        // kept for reuse with the pooled state.
         var longPressRunnable: Runnable? = null
         var repeatRunnable: RepeatRunnable? = null
+
+        fun bind(pointerId: Int, key: View, config: KeyConfig) {
+            this.pointerId = pointerId
+            this.key = key
+            this.config = config
+            longPressFired = false
+        }
     }
 
     private inner class RepeatRunnable(private val state: PointerState) : Runnable {
         override fun run() {
-            if (pointerStates.get(state.pointerId) !== state) return
-            listener?.onKeyRepeat(state.key, state.pointerId)
-            if (pointerStates.get(state.pointerId) === state) {
+            val pointerId = state.pointerId
+            if (pointerStates.get(pointerId) !== state) return
+            listener?.onKeyRepeat(state.key, pointerId)
+            if (pointerStates.get(pointerId) === state) {
                 handler.postDelayed(this, state.config.repeatIntervalMs)
             }
         }
@@ -76,6 +88,7 @@ class DevKeyboardView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val keyConfigs = HashMap<View, KeyConfig>()
     private val pointerStates = SparseArray<PointerState>()
+    private val statePool = ArrayList<PointerState>(STATE_POOL_LIMIT)
     private val pressCounts = HashMap<View, Int>()
     private var pendingDownKey: View? = null
 
@@ -111,6 +124,7 @@ class DevKeyboardView @JvmOverloads constructor(
         }
         handler.removeCallbacksAndMessages(null)
         pointerStates.clear()
+        // Keep pooled states; they are idle once callbacks were cancelled.
         pendingDownKey = null
         if (pressCounts.isNotEmpty()) {
             for (key in pressCounts.keys) {
@@ -206,35 +220,56 @@ class DevKeyboardView @JvmOverloads constructor(
     private fun handlePointerDown(pointerId: Int, key: View) {
         pointerStates.get(pointerId)?.let { cancelPointer(it) }
         val config = keyConfigs[key] ?: return
-        val state = PointerState(pointerId, key, config)
+        val state = obtainState(pointerId, key, config)
         fillBoundsInRoot(key, state)
         pointerStates.put(pointerId, state)
+
+        setKeyPressed(key, true)
+        // Commit / fire the key action first so text reaches the editor as
+        // early as possible; haptic feedback must not delay it.
+        listener?.onKeyDown(key, pointerId)
+
+        // The listener may have reset touch state (for example when a key
+        // changes the visible panel); do not vibrate or schedule timers for
+        // a dead pointer.
+        if (pointerStates.get(pointerId) !== state) return
 
         // Light, non-blocking haptic on key down (respects system haptic
         // settings); long-press still fires its own stronger feedback.
         key.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        setKeyPressed(key, true)
-        listener?.onKeyDown(key, pointerId)
-
-        // The listener may have reset touch state (for example when a key
-        // changes the visible panel); do not schedule timers for a dead pointer.
-        if (pointerStates.get(pointerId) !== state) return
 
         if (config.longPressDelayMs > 0L) {
-            val longPress = Runnable {
-                if (pointerStates.get(pointerId) !== state) return@Runnable
+            val longPress = state.longPressRunnable ?: Runnable {
+                val activePointerId = state.pointerId
+                if (pointerStates.get(activePointerId) !== state) return@Runnable
                 if (state.longPressFired) return@Runnable
-                if (listener?.onKeyLongPress(key, pointerId) == true) {
+                if (listener?.onKeyLongPress(state.key, activePointerId) == true) {
                     state.longPressFired = true
                 }
-            }
-            state.longPressRunnable = longPress
+            }.also { state.longPressRunnable = it }
             handler.postDelayed(longPress, config.longPressDelayMs)
         }
         if (config.repeatDelayMs > 0L) {
-            val repeat = RepeatRunnable(state)
-            state.repeatRunnable = repeat
+            val repeat = state.repeatRunnable ?: RepeatRunnable(state).also {
+                state.repeatRunnable = it
+            }
             handler.postDelayed(repeat, config.repeatDelayMs)
+        }
+    }
+
+    private fun obtainState(pointerId: Int, key: View, config: KeyConfig): PointerState {
+        val state = if (statePool.isNotEmpty()) {
+            statePool.removeAt(statePool.size - 1)
+        } else {
+            PointerState()
+        }
+        state.bind(pointerId, key, config)
+        return state
+    }
+
+    private fun recycleState(state: PointerState) {
+        if (statePool.size < STATE_POOL_LIMIT) {
+            statePool.add(state)
         }
     }
 
@@ -248,6 +283,7 @@ class DevKeyboardView @JvmOverloads constructor(
         if (insideKey && !state.longPressFired) {
             listener?.onKeyUp(state.key, pointerId)
         }
+        recycleState(state)
     }
 
     private fun cancelPointer(state: PointerState) {
@@ -255,6 +291,7 @@ class DevKeyboardView @JvmOverloads constructor(
         pointerStates.remove(state.pointerId)
         cancelPointerCallbacks(state)
         setKeyPressed(state.key, false)
+        recycleState(state)
     }
 
     private fun cancelPointerCallbacks(state: PointerState) {
@@ -328,5 +365,9 @@ class DevKeyboardView @JvmOverloads constructor(
             if (keyConfigs.containsKey(child)) return child
         }
         return null
+    }
+
+    private companion object {
+        private const val STATE_POOL_LIMIT = 10
     }
 }

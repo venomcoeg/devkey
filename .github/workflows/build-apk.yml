@@ -131,10 +131,10 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: dKey ${{ github.ref_name }}
           body: |
-            - **Perbaikan long-press angka:** superscript hanya mengganti digit terakhir bila tidak ada ketikan, hapus, atau gerakan kursor lain di antaranya, sehingga aman untuk multi-touch dan tidak menghapus karakter yang salah.
-            - **Sft & Shift lebih andal:** double-tap tidak tercampur tombol lain, pointer yang masih tertahan dibatalkan saat berpindah halaman simbol/emoji, dan indikator Shift/Sft tetap sinkron.
-            - **Lebih ringan:** timer long-press/repeat hanya dialokasikan untuk tombol yang membutuhkannya, pencarian tombol melewati grid emoji, dan batas area tombol dihitung presisi terhadap root keyboard.
-            - **Fitur tetap:** Signed Release APK dengan keystore tetap, baris angka `1–0` permanen, simbol coding via *long-press* + Shift, halaman simbol Sft, dialpad angka/PIN, mode password aman, ukuran keyboard, emoji, serta `Copy`/`Paste` dan panah seleksi.
+            - **Ketik terasa instan seperti Gboard:** huruf, angka, dan simbol langsung dikirim saat jari menyentuh tombol (`ACTION_DOWN`), bukan menunggu jari diangkat, sehingga tidak ada lagi jeda saat mengetik cepat.
+            - **Long-press tetap akurat:** simbol long-press dan superscript angka menggantikan karakter yang baru diketik secara atomik, dan hanya bila tidak ada tombol lain (multi-touch, hapus, panah) yang menyela.
+            - **Lebih ringan:** state pointer dan timer long-press dipakai ulang (objek tidak dialokasikan tiap ketukan), getaran tombol tidak lagi menunda pengiriman karakter, dan haptic tetap aktif.
+            - **Fitur tetap:** UI dan letak tombol sama, Shift/Sft dan halaman simbol tetap berfungsi, baris angka `1–0` permanen dengan superscript, simbol coding via *long-press* + Shift, dialpad angka/PIN, mode password aman, ukuran keyboard, emoji, serta `Copy`/`Paste` dan panah seleksi.
 
             Signed release APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
           files: release/DevKey-release.apk

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.util.SparseBooleanArray
 import android.util.SparseLongArray
 import android.util.TypedValue
 import android.view.Gravity
@@ -84,11 +85,13 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private val numberKeySuperscriptByView = HashMap<View, String>()
 
     // Monotonic counter bumped whenever this IME mutates text/selection.
-    // Number-key long press only swaps the committed digit for its
-    // superscript when no other key action happened in between (guards
-    // against multi-touch typing, backspace, cursor moves, etc.).
+    // Letters and digits commit on ACTION_DOWN for Gboard-like immediacy;
+    // a long press replaces that just-committed character only when no other
+    // IME action happened in between (guards against multi-touch typing,
+    // backspace, cursor moves, etc.).
     private var inputGeneration = 0L
-    private val numberKeyCommitGeneration = SparseLongArray()
+    private val commitGenerationByPointer = SparseLongArray()
+    private val longPressSecondaryByPointer = SparseBooleanArray()
 
     private var emojiPanelBaseHeightPx = 0
     private var emojiCellBaseHeightPx = 0
@@ -203,7 +206,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         ctrlActive = false
         isEmojiPanelVisible = false
         isSymbolPageVisible = false
-        numberKeyCommitGeneration.clear()
+        commitGenerationByPointer.clear()
+        longPressSecondaryByPointer.clear()
         if (::shiftButton.isInitialized) {
             updateShiftState()
             updateCtrlState()
@@ -263,6 +267,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         if (key.id != R.id.key_shift_select) {
             lastSftTapTime = 0L
         }
+        commitGenerationByPointer.delete(pointerId)
+        longPressSecondaryByPointer.delete(pointerId)
         when (key.id) {
             R.id.key_copy -> performCopy()
             R.id.key_paste -> performPaste()
@@ -279,18 +285,26 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             R.id.key_enter, R.id.numpad_enter, R.id.key_toggle_emoji,
             R.id.emoji_abc_button -> Unit
             else -> {
-                val text = charTextByView[key]
-                if (text != null && onCharacterKey(text) &&
-                    numberKeySuperscriptByView.containsKey(key)
-                ) {
-                    numberKeyCommitGeneration.put(pointerId, inputGeneration)
+                val letter = letterKeyByView[key]
+                if (letter != null) {
+                    onLetterKeyDown(letter, pointerId)
+                } else {
+                    val text = charTextByView[key]
+                    if (text != null && onCharacterKey(text) &&
+                        numberKeySuperscriptByView.containsKey(key)
+                    ) {
+                        commitGenerationByPointer.put(pointerId, inputGeneration)
+                    }
                 }
             }
         }
     }
 
     override fun onKeyUp(key: View, pointerId: Int) {
-        numberKeyCommitGeneration.delete(pointerId)
+        commitGenerationByPointer.delete(pointerId)
+        longPressSecondaryByPointer.delete(pointerId)
+        // Letters, digits and symbols are already handled on ACTION_DOWN;
+        // only keys that need release (modifiers, enter, panels) act here.
         when (key.id) {
             R.id.key_shift -> onShiftKey()
             R.id.key_shift_select -> onSftKeyTap()
@@ -299,10 +313,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             R.id.numpad_enter -> sendEnterOrDefaultAction()
             R.id.key_toggle_emoji -> openEmojiPanel()
             R.id.emoji_abc_button -> closeEmojiPanel()
-            else -> {
-                val letter = letterKeyByView[key] ?: return
-                onLetterKey(letter)
-            }
+            else -> Unit
         }
     }
 
@@ -326,20 +337,34 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         }
         val superscript = numberKeySuperscriptByView[key]
         if (superscript != null) {
-            val commitGeneration = numberKeyCommitGeneration.get(pointerId, -1L)
-            numberKeyCommitGeneration.delete(pointerId)
-            replaceLastCharWithSuperscript(superscript, commitGeneration)
+            val commitGeneration = commitGenerationByPointer.get(pointerId, NO_COMMIT_GENERATION)
+            commitGenerationByPointer.delete(pointerId)
+            longPressSecondaryByPointer.delete(pointerId)
+            replaceLastCommitWithText(superscript, commitGeneration)
             key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             return true
         }
         val letter = letterKeyByView[key] ?: return false
-        if (ctrlActive) return false
-        val useSecondary = shiftState != ShiftState.OFF
+        val commitGeneration = commitGenerationByPointer.get(pointerId, NO_COMMIT_GENERATION)
+        commitGenerationByPointer.delete(pointerId)
+        if (commitGeneration == CTRL_SUPPRESSED_GENERATION) {
+            return false
+        }
+        val useSecondary = longPressSecondaryByPointer.get(
+            pointerId,
+            shiftState != ShiftState.OFF
+        )
+        longPressSecondaryByPointer.delete(pointerId)
         val symbol = if (useSecondary) letter.secondarySymbol else letter.primarySymbol
         if (symbol.isEmpty()) return false
-        // The base letter is only committed on release, so a long press emits
-        // the symbol alone and terminals never see the base letter.
-        commitLongPressSymbol(symbol)
+        if (commitGeneration >= 0L) {
+            // The base letter was committed on ACTION_DOWN for instant
+            // response; swap it atomically for the long-press symbol.
+            replaceLastCommitWithText(symbol, commitGeneration)
+        } else {
+            // Fallback when the initial commit could not reach the editor.
+            commitLongPressSymbol(symbol)
+        }
         key.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         return true
     }
@@ -618,29 +643,28 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         return true
     }
 
-    private fun onLetterKey(letter: LetterKey): Boolean {
+    private fun onLetterKeyDown(letter: LetterKey, pointerId: Int) {
         if (ctrlActive) {
             ctrlActive = false
             updateCtrlState()
+            // Ctrl+letter is a shortcut, not typed text: suppress the
+            // long-press symbol replacement for this pointer.
+            commitGenerationByPointer.put(pointerId, CTRL_SUPPRESSED_GENERATION)
             sendCtrlLetter(letter.base)
-            return false
+            return
         }
-
-        val ic = currentInputConnection ?: return false
-        val text = if (shiftState == ShiftState.OFF) {
-            letter.lowerText
-        } else {
-            letter.upperText
-        }
-        ic.commitText(text, 1)
+        val ic = currentInputConnection ?: return
+        val upper = shiftState != ShiftState.OFF
+        ic.commitText(if (upper) letter.upperText else letter.lowerText, 1)
         inputGeneration++
+        commitGenerationByPointer.put(pointerId, inputGeneration)
+        longPressSecondaryByPointer.put(pointerId, upper)
 
         if (shiftState == ShiftState.SHIFT_ONCE) {
             shiftState = ShiftState.OFF
             lastShiftTapTime = 0L
             updateShiftState()
         }
-        return true
     }
 
     private fun commitLongPressSymbol(symbol: String) {
@@ -654,27 +678,27 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         clearOneShotShift()
     }
 
-    private fun replaceLastCharWithSuperscript(
-        superscript: String,
+    private fun replaceLastCommitWithText(
+        replacement: String,
         commitGeneration: Long
     ) {
         val ic = currentInputConnection ?: return
-        // Number keys keep committing their digit on ACTION_DOWN for instant
-        // response; a long press swaps that just-typed digit for the
-        // superscript variant atomically. Only delete when this IME has not
-        // performed any other text/selection action since the digit commit
-        // (multi-touch typing, backspace, cursor arrow, etc.); otherwise a
-        // blind deleteSurroundingText could remove an unrelated character.
+        // Letters and numbers commit on ACTION_DOWN for instant response; a
+        // long press swaps that just-typed character for the symbol or
+        // superscript atomically. Only delete when this IME has not performed
+        // any other text/selection action since the commit (multi-touch
+        // typing, backspace, cursor arrow, etc.); otherwise a blind
+        // deleteSurroundingText could remove an unrelated character.
         if (commitGeneration >= 0L && commitGeneration == inputGeneration) {
             ic.beginBatchEdit()
             try {
                 ic.deleteSurroundingText(1, 0)
-                ic.commitText(superscript, 1)
+                ic.commitText(replacement, 1)
             } finally {
                 ic.endBatchEdit()
             }
         } else {
-            ic.commitText(superscript, 1)
+            ic.commitText(replacement, 1)
         }
         inputGeneration++
     }
@@ -1153,6 +1177,8 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     }
 
     companion object {
+        private const val NO_COMMIT_GENERATION = -1L
+        private const val CTRL_SUPPRESSED_GENERATION = -2L
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
         private const val LONG_PRESS_DELAY_MS = 380L
