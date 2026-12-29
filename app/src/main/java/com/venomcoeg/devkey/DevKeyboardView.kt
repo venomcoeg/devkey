@@ -113,6 +113,8 @@ class DevKeyboardView @JvmOverloads constructor(
     private var cacheDirty = true
     private var cacheBitmap: Bitmap? = null
     private var cacheCanvas: Canvas? = null
+    private var bgBitmap: Bitmap? = null
+    private var bgDirty = true
 
     private var keyHeightDp = DevKeyPrefs.DEFAULT_KEY_HEIGHT_DP
     private var keyHeightPx = dp(DevKeyPrefs.DEFAULT_KEY_HEIGHT_DP.toFloat())
@@ -140,6 +142,8 @@ class DevKeyboardView @JvmOverloads constructor(
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = typeMedium
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
@@ -188,6 +192,7 @@ class DevKeyboardView @JvmOverloads constructor(
         keyHeightPx = dp(keyHeightDp.toFloat())
         geometryDirty = true
         cacheDirty = true
+        bgDirty = true
         requestLayout()
         invalidate()
     }
@@ -230,6 +235,7 @@ class DevKeyboardView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         geometryDirty = true
         cacheDirty = true
+        bgDirty = true
     }
 
     override fun onDetachedFromWindow() {
@@ -237,7 +243,10 @@ class DevKeyboardView @JvmOverloads constructor(
         cacheBitmap?.recycle()
         cacheBitmap = null
         cacheCanvas = null
+        bgBitmap?.recycle()
+        bgBitmap = null
         cacheDirty = true
+        bgDirty = true
         super.onDetachedFromWindow()
     }
 
@@ -327,14 +336,156 @@ class DevKeyboardView @JvmOverloads constructor(
             cacheBitmap = bitmap
             cacheCanvas = Canvas(bitmap)
         }
+        if (bgDirty || bgBitmap == null || bgBitmap?.width != width || bgBitmap?.height != height) {
+            rebuildBackgroundCache(width, height)
+        }
         val canvas = cacheCanvas ?: return
-        canvas.drawColor(palette.background)
+        val background = bgBitmap
+        if (background != null) {
+            canvas.drawBitmap(background, 0f, 0f, null)
+        } else {
+            canvas.drawColor(palette.background)
+        }
         val keys = flatKeys
         for (i in keys.indices) {
             drawKey(canvas, keys[i], i, pressed = false)
         }
         cacheDirty = false
     }
+
+    /**
+     * Static keyboard wallpaper cached once per size/theme: carbon dark fill,
+     * faint tech grid, circuit traces and the glowing neon panel frame.
+     * Rebuilt only on resize/theme change — never during typing.
+     */
+    private fun rebuildBackgroundCache(width: Int, height: Int) {
+        var bitmap = bgBitmap
+        if (bitmap == null || bitmap.width != width || bitmap.height != height) {
+            bitmap?.recycle()
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bgBitmap = bitmap
+        }
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(palette.background)
+        if (palette.cyber) drawCyberBackground(canvas, width, height)
+        bgDirty = false
+    }
+
+    private fun drawCyberBackground(canvas: Canvas, width: Int, height: Int) {
+        val p = palette
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        // Subtle grid
+        val step = dp(26f)
+        path.reset()
+        var gx = step
+        while (gx < w) {
+            path.moveTo(gx, 0f)
+            path.lineTo(gx, h)
+            gx += step
+        }
+        var gy = step
+        while (gy < h) {
+            path.moveTo(0f, gy)
+            path.lineTo(w, gy)
+            gy += step
+        }
+        strokePaint.style = Paint.Style.STROKE
+        strokePaint.strokeWidth = 1f
+        strokePaint.color = withAlpha(p.accent, 16)
+        canvas.drawPath(path, strokePaint)
+
+        // Faint circuit traces with 45-degree bends
+        val unit = dp(18f)
+        val h1 = h * 0.30f
+        val h2 = h * 0.62f
+        val h3 = h * 0.84f
+        path.reset()
+        path.moveTo(0f, h1)
+        path.lineTo(w * 0.16f, h1)
+        path.lineTo(w * 0.16f + unit, h1 - unit)
+        path.lineTo(w * 0.38f, h1 - unit)
+        path.moveTo(w, h2)
+        path.lineTo(w * 0.82f, h2)
+        path.lineTo(w * 0.82f - unit, h2 + unit)
+        path.lineTo(w * 0.58f, h2 + unit)
+        path.moveTo(w * 0.30f, h)
+        path.lineTo(w * 0.30f, h3)
+        path.lineTo(w * 0.30f + unit * 0.7f, h3 - unit * 0.7f)
+        path.lineTo(w * 0.50f, h3 - unit * 0.7f)
+        path.lineTo(w * 0.50f + unit, h3)
+        path.lineTo(w * 0.50f + unit, h)
+        path.moveTo(0f, h * 0.12f)
+        path.lineTo(w * 0.12f, h * 0.12f)
+        path.lineTo(w * 0.12f + unit * 0.7f, h * 0.12f + unit * 0.7f)
+        path.lineTo(w * 0.30f, h * 0.12f + unit * 0.7f)
+        strokePaint.strokeWidth = dp(1.2f)
+        strokePaint.color = withAlpha(p.accent, 30)
+        canvas.drawPath(path, strokePaint)
+
+        // Circuit pads (nodes)
+        val padColor = withAlpha(p.accent, 62)
+        val padCore = withAlpha(p.accent, 120)
+        fillPaint.color = padColor
+        val padR = dp(2.4f)
+        canvas.drawCircle(w * 0.38f, h1 - unit, padR, fillPaint)
+        canvas.drawCircle(w * 0.58f, h2 + unit, padR, fillPaint)
+        canvas.drawCircle(w * 0.50f, h3 - unit * 0.7f, padR, fillPaint)
+        canvas.drawCircle(w * 0.30f, h * 0.12f + unit * 0.7f, padR, fillPaint)
+        fillPaint.color = padCore
+        canvas.drawCircle(w * 0.38f, h1 - unit, padR * 0.4f, fillPaint)
+        canvas.drawCircle(w * 0.58f, h2 + unit, padR * 0.4f, fillPaint)
+        canvas.drawCircle(w * 0.50f, h3 - unit * 0.7f, padR * 0.4f, fillPaint)
+        canvas.drawCircle(w * 0.30f, h * 0.12f + unit * 0.7f, padR * 0.4f, fillPaint)
+
+        // Outer neon panel frame with layered glow
+        val inset = dp(1.2f)
+        val radius = dp(13f)
+        rectF.set(inset, inset, w - inset, h - inset)
+        strokePaint.style = Paint.Style.STROKE
+        strokePaint.strokeWidth = dp(8f)
+        strokePaint.color = withAlpha(p.accent, 22)
+        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+        strokePaint.strokeWidth = dp(4.5f)
+        strokePaint.color = withAlpha(p.accent, 52)
+        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+        strokePaint.strokeWidth = dp(1.6f)
+        strokePaint.color = withAlpha(p.accent, 230)
+        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+
+        // Brighter tech corner brackets on the frame
+        val b = dp(3.2f)
+        val len = dp(16f)
+        val r = radius * 0.72f
+        path.reset()
+        // top-left
+        path.moveTo(inset + r, inset)
+        path.lineTo(inset + len, inset)
+        path.moveTo(inset, inset + r)
+        path.lineTo(inset, inset + len)
+        // top-right
+        path.moveTo(w - inset - len, inset)
+        path.lineTo(w - inset - r, inset)
+        path.moveTo(w - inset, inset + r)
+        path.lineTo(w - inset, inset + len)
+        // bottom-left
+        path.moveTo(inset + r, h - inset)
+        path.lineTo(inset + len, h - inset)
+        path.moveTo(inset, h - inset - len)
+        path.lineTo(inset, h - inset - r)
+        // bottom-right
+        path.moveTo(w - inset - len, h - inset)
+        path.lineTo(w - inset - r, h - inset)
+        path.moveTo(w - inset, h - inset - len)
+        path.lineTo(w - inset, h - inset - r)
+        strokePaint.strokeWidth = b
+        strokePaint.color = withAlpha(p.accent, 235)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha shl 24)
 
     private fun drawKey(canvas: Canvas, key: KeySpec, index: Int, pressed: Boolean) {
         val p = palette
@@ -423,17 +574,21 @@ class DevKeyboardView @JvmOverloads constructor(
             }
         }
 
-        rectF.set(left, top, right, bottom)
-        fillPaint.color = background
-        canvas.drawRoundRect(rectF, radiusPx, radiusPx, fillPaint)
-        if (bordersEnabled || forceBorder) {
-            val borderWidth = dp(if (forceBorder && bordersEnabled) 1.3f else 1f)
-            val inset = borderWidth * 0.5f
-            rectF.set(left + inset, top + inset, right - inset, bottom - inset)
-            strokePaint.color = borderColor
-            strokePaint.strokeWidth = borderWidth
-            strokePaint.style = Paint.Style.STROKE
-            canvas.drawRoundRect(rectF, radiusPx - inset, radiusPx - inset, strokePaint)
+        if (p.cyber) {
+            drawCyberKey(canvas, key, left, top, right, bottom, background, borderColor, pressed)
+        } else {
+            rectF.set(left, top, right, bottom)
+            fillPaint.color = background
+            canvas.drawRoundRect(rectF, radiusPx, radiusPx, fillPaint)
+            if (bordersEnabled || forceBorder) {
+                val borderWidth = dp(if (forceBorder && bordersEnabled) 1.3f else 1f)
+                val inset = borderWidth * 0.5f
+                rectF.set(left + inset, top + inset, right - inset, bottom - inset)
+                strokePaint.color = borderColor
+                strokePaint.strokeWidth = borderWidth
+                strokePaint.style = Paint.Style.STROKE
+                canvas.drawRoundRect(rectF, radiusPx - inset, radiusPx - inset, strokePaint)
+            }
         }
         if (key.isModifier && modifierVisualOf(key) == 2) {
             // Lock underline bar: solid accent fill stays until tapped again.
@@ -449,12 +604,16 @@ class DevKeyboardView @JvmOverloads constructor(
             canvas.drawRoundRect(rectF, barHeight, barHeight, fillPaint)
         }
 
+        val special = key.style != KeyStyle.LETTER && key.style != KeyStyle.SYMBOL
+        val brightFill = key.style == KeyStyle.ENTER ||
+            (key.isModifier && modifierVisualOf(key) == 2)
+        val iconColor = if (p.cyber && special && !brightFill) p.accent else textColor
         if (key.icon != KeyIcon.NONE) {
             if (key.text.isNotEmpty()) {
                 // Icon + label combo (e.g. arrow + "Word"): glyph on the left,
                 // ASCII label beside it — never depends on font symbol coverage.
                 val iconCx = left + height * 0.58f
-                drawIcon(canvas, key.icon, iconCx, centerY, height * 0.88f, textColor)
+                drawIcon(canvas, key.icon, iconCx, centerY, height * 0.88f, iconColor)
                 textPaint.typeface = typeMedium
                 textPaint.textSize = height * 0.33f
                 textPaint.color = textColor
@@ -463,9 +622,9 @@ class DevKeyboardView @JvmOverloads constructor(
                     iconCx + height * 0.40f + textWidth * 0.5f,
                     right - textWidth * 0.5f - dp(7f)
                 )
-                drawCentered(canvas, key.text, textCx, centerY, textPaint)
+                drawLabel(canvas, key.text, textCx, centerY, textPaint, glyphGlowColor(textColor))
             } else {
-                drawIcon(canvas, key.icon, centerX, centerY, height, textColor)
+                drawIcon(canvas, key.icon, centerX, centerY, height, iconColor)
             }
         } else if (key.text.isNotEmpty()) {
             drawKeyText(canvas, key, centerX, centerY, width, height, textColor)
@@ -474,6 +633,81 @@ class DevKeyboardView @JvmOverloads constructor(
             drawHint(canvas, key, left, top, right, bottom, height)
         }
     }
+
+    /**
+     * Cyber-tech keycap: chamfered corners (angled cuts), dark green body,
+     * neon green border with layered outer glow, and bright corner notches.
+     * Special keys (actions/modifiers/arrows/space/enter...) get a thicker,
+     * more dominant neon frame. Drawn with reusable Path/Paint — no per-draw
+     * allocations after the layout cache exists.
+     */
+    private fun drawCyberKey(
+        canvas: Canvas,
+        key: KeySpec,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        background: Int,
+        borderColor: Int,
+        pressed: Boolean
+    ) {
+        val p = palette
+        val w = right - left
+        val height = bottom - top
+        val special = key.style != KeyStyle.LETTER && key.style != KeyStyle.SYMBOL
+        val minSide = min(w, height)
+        val cut = min(minSide * 0.26f, dp(10f))
+        val small = min(minSide * 0.10f, dp(3.5f))
+        buildChamferPath(left, top, right, bottom, cut, small)
+
+        // Outer neon glow (layered stroke, brighter while pressed)
+        strokePaint.style = Paint.Style.STROKE
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeJoin = Paint.Join.ROUND
+        strokePaint.color = withAlpha(p.accent, if (pressed) 125 else if (special) 62 else 32)
+        strokePaint.strokeWidth = dp(if (pressed) 6f else if (special) 4.6f else 3.4f)
+        canvas.drawPath(path, strokePaint)
+
+        // Dark semi-transparent body
+        fillPaint.color = background
+        canvas.drawPath(path, fillPaint)
+
+        // Neon border (thicker on special keys / while pressed)
+        strokePaint.color = if (pressed) withAlpha(0x33FF77, 255) else {
+            val bc = if (borderColor == 0) p.accent else borderColor
+            withAlpha(bc, if (special) 255 else 205)
+        }
+        strokePaint.strokeWidth = dp(if (pressed) 2.3f else if (special) 1.8f else 1.1f)
+        canvas.drawPath(path, strokePaint)
+
+        // Tech notches parallel to the top-left / bottom-right chamfers
+        val d = dp(2.2f) * 0.7071f
+        path.reset()
+        path.moveTo(left + cut * 0.80f + d, top + cut * 0.20f + d)
+        path.lineTo(left + cut * 0.20f + d, top + cut * 0.80f + d)
+        path.moveTo(right - cut * 0.20f - d, bottom - cut * 0.80f - d)
+        path.lineTo(right - cut * 0.80f - d, bottom - cut * 0.20f - d)
+        strokePaint.color = withAlpha(p.accent, if (pressed) 255 else if (special) 240 else 170)
+        strokePaint.strokeWidth = dp(if (pressed || special) 1.6f else 1.1f)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun buildChamferPath(left: Float, top: Float, right: Float, bottom: Float, cut: Float, small: Float) {
+        path.reset()
+        path.moveTo(left + cut, top)
+        path.lineTo(right - small, top)
+        path.lineTo(right, top + small)
+        path.lineTo(right, bottom - cut)
+        path.lineTo(right - cut, bottom)
+        path.lineTo(left + small, bottom)
+        path.lineTo(left, bottom - small)
+        path.lineTo(left, top + cut)
+        path.close()
+    }
+
+    private fun glyphGlowColor(textColor: Int): Int =
+        if (palette.cyber && textColor != palette.onAccent) withAlpha(palette.accent, 96) else 0
 
     private fun modifierVisualOf(key: KeySpec): Int = when (key.action) {
         KeyAction.SHIFT -> shiftVisual
@@ -493,10 +727,11 @@ class DevKeyboardView @JvmOverloads constructor(
     ) {
         textPaint.color = textColor
         textPaint.typeface = typeMedium
+        val glow = glyphGlowColor(textColor)
         if (key.subLabel.isNotEmpty()) {
             val mainSize = if (key.text.length <= 4) height * 0.36f else height * 0.32f
             textPaint.textSize = mainSize
-            drawCentered(canvas, key.text, centerX, centerY - height * 0.10f, textPaint)
+            drawLabel(canvas, key.text, centerX, centerY - height * 0.10f, textPaint, glow)
             textPaint.textSize = height * 0.21f
             textPaint.color = palette.textMuted
             drawCentered(canvas, key.subLabel, centerX, centerY + height * 0.24f, textPaint)
@@ -513,7 +748,7 @@ class DevKeyboardView @JvmOverloads constructor(
             else -> height * 0.35f
         }
         textPaint.textSize = size
-        drawCentered(canvas, text, centerX, centerY, textPaint)
+        drawLabel(canvas, text, centerX, centerY, textPaint, glow)
     }
 
     private fun snippetTextSize(key: KeySpec, width: Float, height: Float): Float {
@@ -556,6 +791,21 @@ class DevKeyboardView @JvmOverloads constructor(
     private fun drawCentered(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint) {
         val baseline = cy - (paint.ascent() + paint.descent()) * 0.5f
         canvas.drawText(text, cx, baseline, paint)
+    }
+
+    /** Draws key label with a thin neon glow halo when [glowColor] is opaque. */
+    private fun drawLabel(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint, glowColor: Int) {
+        if (glowColor != 0) {
+            val fillColor = paint.color
+            val prevStyle = paint.style
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1.3f)
+            paint.color = glowColor
+            drawCentered(canvas, text, cx, cy, paint)
+            paint.style = prevStyle
+            paint.color = fillColor
+        }
+        drawCentered(canvas, text, cx, cy, paint)
     }
 
     // ---------------------------------------------------------------- icons
@@ -779,16 +1029,35 @@ class DevKeyboardView @JvmOverloads constructor(
         }
         val bubbleTop = (top - bubbleHeight * 0.86f).coerceAtLeast(dp(2f))
         val bubbleBottom = bubbleTop + bubbleHeight
+        val popupRight = bubbleLeft + bubbleWidth
         val radius = radiusPx + dp(3f)
-        rectF.set(bubbleLeft, bubbleTop, bubbleLeft + bubbleWidth, bubbleBottom)
-        fillPaint.color = p.popupBackground
-        canvas.drawRoundRect(rectF, radius, radius, fillPaint)
-        strokePaint.color = p.popupBorder
-        strokePaint.strokeWidth = dp(1f)
-        strokePaint.style = Paint.Style.STROKE
-        rectF.inset(dp(0.5f), dp(0.5f))
-        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
-        drawCentered(canvas, label, bubbleLeft + bubbleWidth * 0.5f, bubbleTop + bubbleHeight * 0.5f, bubblePaint)
+        if (p.cyber) {
+            val cut = dp(9f)
+            buildChamferPath(bubbleLeft, bubbleTop, popupRight, bubbleBottom, cut, dp(3f))
+            strokePaint.style = Paint.Style.STROKE
+            strokePaint.strokeWidth = dp(5f)
+            strokePaint.color = withAlpha(p.accent, 80)
+            canvas.drawPath(path, strokePaint)
+            fillPaint.color = p.popupBackground
+            canvas.drawPath(path, fillPaint)
+            strokePaint.strokeWidth = dp(1.6f)
+            strokePaint.color = p.popupBorder
+            canvas.drawPath(path, strokePaint)
+        } else {
+            rectF.set(bubbleLeft, bubbleTop, popupRight, bubbleBottom)
+            fillPaint.color = p.popupBackground
+            canvas.drawRoundRect(rectF, radius, radius, fillPaint)
+            strokePaint.color = p.popupBorder
+            strokePaint.strokeWidth = dp(1f)
+            strokePaint.style = Paint.Style.STROKE
+            rectF.inset(dp(0.5f), dp(0.5f))
+            canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+        }
+        bubblePaint.color = p.textPrimary
+        drawLabel(
+            canvas, label, bubbleLeft + bubbleWidth * 0.5f, bubbleTop + bubbleHeight * 0.5f,
+            bubblePaint, glyphGlowColor(p.textPrimary)
+        )
     }
 
     // ------------------------------------------------------------- touching

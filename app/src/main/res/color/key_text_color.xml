@@ -3,5 +3,5 @@
     <item
         android:color="#FFFFFF"
         android:state_selected="true" />
-    <item android:color="#E6EDF3" />
+    <item android:color="#E6FFF0" />
 </selector>

@@ -5,6 +5,7 @@ import android.content.res.Configuration
 
 class KeyboardPalette(
     val dark: Boolean,
+    val cyber: Boolean,
     val background: Int,
     val keyLetter: Int,
     val keyAction: Int,
@@ -36,6 +37,9 @@ class KeyboardPalette(
 /**
  * Resolves the TermKey-style palette from preferences. Colors are plain Ints
  * so the keyboard view can cache everything without resource lookups on draw.
+ *
+ * Dark theme uses the cyber-tech palette: carbon background, dark green keys,
+ * neon green borders/glow (`cyber = true`) — drawn entirely on Canvas.
  */
 object KeyboardTheme {
 
@@ -59,41 +63,42 @@ object KeyboardTheme {
         DevKeyPrefs.ACCENT_PURPLE -> Pair(0x8B7CF6L, 0x634FE0L)
         DevKeyPrefs.ACCENT_AMBER -> Pair(0xF5B454L, 0xB45309L)
         DevKeyPrefs.ACCENT_RED -> Pair(0xF47067L, 0xD63B36L)
-        DevKeyPrefs.ACCENT_HACKER -> Pair(0x39FF14L, 0x00A844L)
+        DevKeyPrefs.ACCENT_HACKER -> Pair(0x00FF66L, 0x00A844L)
         else -> Pair(0x3DDCC4L, 0x0B8576L)
     }
 
     private fun darkPalette(accentName: String): KeyboardPalette {
         val bright = accentPair(accentName).first
-        val onAccent = 0x06231FL
+        val onAccent = 0x04140AL
         return KeyboardPalette(
             dark = true,
-            background = c(0x0A0F17L),
-            keyLetter = c(0x1B2331L),
-            keyAction = c(0x131A24L),
-            keyModifier = c(0x1C253FL),
-            keySpace = c(0x101722L),
-            keySymbol = c(0x1F3C45L),
-            keySymbolBorder = c(0x2E5C66L),
-            border = c(0x334155L),
-            textPrimary = c(0xF0F7FDL),
-            textMuted = c(0x8B9BB0L),
-            textHint = c(0x8495ACL),
-            hintOnSymbol = c(0xA9D3CEL),
+            cyber = true,
+            background = c(0x090D0AL),
+            keyLetter = c(blend(bright, 0x07100BL, 0.92f)),
+            keyAction = c(blend(bright, 0x06140DL, 0.88f)),
+            keyModifier = c(blend(bright, 0x06130CL, 0.86f)),
+            keySpace = c(blend(bright, 0x07100BL, 0.92f)),
+            keySymbol = c(blend(bright, 0x081A10L, 0.86f)),
+            keySymbolBorder = c(blend(bright, 0x0B2A18L, 0.40f)),
+            border = c(bright),
+            textPrimary = c(0xE6FFF0L),
+            textMuted = c(0xA9E8C2L),
+            textHint = c(0x8FE8ACL),
+            hintOnSymbol = c(0xA8FFD0L),
             accent = c(bright),
-            accentDark = c(blend(bright, onAccent, 0.14f)),
+            accentDark = c(blend(bright, onAccent, 0.22f)),
             onAccent = c(onAccent),
             accentText = c(bright),
-            pressedLetter = c(0x2A3546L),
-            pressedAction = c(0x1E2836L),
-            pressedModifier = c(0x293556L),
-            pressedSpace = c(0x1A2330L),
-            pressedSymbol = c(0x2A505BL),
-            pressedAccent = c(blend(bright, onAccent, 0.14f)),
-            popupBackground = c(0x2B3749L),
-            popupBorder = c(0x46556BL),
-            globe = c(0x4CC2FFL),
-            badge = c(0xF0C36AL)
+            pressedLetter = c(blend(bright, 0x0A2415L, 0.62f)),
+            pressedAction = c(blend(bright, 0x0A2415L, 0.55f)),
+            pressedModifier = c(blend(bright, 0x0A2415L, 0.55f)),
+            pressedSpace = c(blend(bright, 0x0A2415L, 0.62f)),
+            pressedSymbol = c(blend(bright, 0x0A2415L, 0.55f)),
+            pressedAccent = c(blend(bright, 0xFFFFFFL, 0.24f)),
+            popupBackground = c(0x0A1F11L),
+            popupBorder = c(bright),
+            globe = c(bright),
+            badge = c(bright)
         )
     }
 
@@ -101,6 +106,7 @@ object KeyboardTheme {
         val dim = accentPair(accentName).second
         return KeyboardPalette(
             dark = false,
+            cyber = false,
             background = c(0xDFE5EEL),
             keyLetter = c(0xFFFFFFL),
             keyAction = c(0xCFD8E4L),

@@ -131,13 +131,11 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: dKey ${{ github.ref_name }}
           body: |
-            - **Tombol panah kini ikon vektor:** ← ↑ ↓ → digambar sebagai path (seperti ⇧/⌫/⏎) alih-alih karakter teks, jadi selalu tampil sebagai panah di semua font perangkat — termasuk di layer Nav.
-            - **Tema baru "Hijau hacker":** aksen hijau neon `#39FF14` kini jadi default untuk semua layer, dan tersedia pilihan aksen baru "Hijau" di Pengaturan.
-            - **Tampilan & susunan 6 baris ala TermKey:** satu view kustom yang digambar penuh ke `Canvas` (bitmap cache offscreen) — layer Shell/Code/Digits/Numpad/Nav/Fn/Macros, baris kontrol `Esc Tab Ctrl Alt ← ↑ ↓ → Fn ⚙`, hint pojok pada huruf, popup tombol in-window, dan ikon Shift/⌫/⏎/globe/gear digambar sendiri.
-            - **Performa tetap dijaga:** commit pada `ACTION_DOWN`, state pointer di-pool (tanpa alokasi per ketukan), semua rect tombol sudah dihitung di awal, dan cache bitmap hanya dibangun ulang saat tema/layer berubah.
-            - **Gaya & kustomisasi:** tema Terang/Gelap/Sistem, 6 aksen warna (Hijau, Mint, Cyan, Ungu, Amber, Merah), tinggi tombol 34–64 dp, batas tombol, popup, haptic, jeda long-press 200–700 ms — semua dari Pengaturan.
-            - **Gestur:** geser ⌫ = hapus kata, Space ↑ = tempel, Enter ← = Esc, ⇧ → = Ctrl+C, geser kursor di Space, flick-down/long-press memakai legend, auto-pair kurung/kutip di layer Code, one-shot drag dari `{}`, serta jeda detent 140 ms di batas kata saat tombol di-hold.
-            - **Ikon launcher otomatis disembunyikan:** begitu dKey jadi keyboard aktif, ikon app disembunyikan otomatis (sekali jalan di background thread, tidak memengaruhi performa ketik); bisa ditampilkan lagi lewat tombol di Pengaturan.
+            - **Tema cyber-tech neon green menyeluruh:** latar keyboard carbon dark `#090D0A` dengan grid halus + jalur sirkuit samar, frame panel neon hijau ber-glow.
+            - **Keycap mekanikal chamfer:** setiap tombol bersudut terpotong (angled cut), isi gelap semi-transparan `#0A1F11`, border neon `#00FF55` dengan glow berlapis dan aksen notch sudut; tombol khusus (panah, Ctrl, Shift, ABC, Space, Backspace, Enter, Copy/Paste/Nav) memakai bingkai lebih tebal & glow lebih dominan.
+            - **Label terang:** teks putih/pale neon `#E6FFF0` dengan glow tipis; state pressed menyala lebih terang (`#33FF77`) tanpa delay — tetap satu bitmap cache offscreen, tanpa alokasi per ketukan.
+            - **Tema gelap jadi default** (bisa diganti Terang/Sistem di Pengaturan), aksen "Hijau hacker" `#00FF66`.
+            - Semua fitur sebelumnya tetap: 6 baris ala TermKey, layer Shell/Code/Digits/Numpad/Nav/Fn/Macros, panah vektor, auto-pair Code, one-shot `{}`, modifier latch/lock, gesture swipe/flick, detent kata 140 ms, auto-hide ikon launcher.
 
             Signed release APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
           files: release/DevKey-release.apk

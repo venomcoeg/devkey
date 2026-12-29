@@ -12,7 +12,7 @@ object DevKeyPrefs {
     const val THEME_SYSTEM = "system"
     const val THEME_DARK = "dark"
     const val THEME_LIGHT = "light"
-    const val DEFAULT_THEME_MODE = THEME_SYSTEM
+    const val DEFAULT_THEME_MODE = THEME_DARK
 
     const val KEY_ACCENT = "accent"
     const val ACCENT_HACKER = "hacker"
