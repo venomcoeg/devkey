@@ -18,6 +18,7 @@ import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -449,7 +450,23 @@ class DevKeyboardView @JvmOverloads constructor(
         }
 
         if (key.icon != KeyIcon.NONE) {
-            drawIcon(canvas, key.icon, centerX, centerY, height, textColor)
+            if (key.text.isNotEmpty()) {
+                // Icon + label combo (e.g. arrow + "Word"): glyph on the left,
+                // ASCII label beside it — never depends on font symbol coverage.
+                val iconCx = left + height * 0.58f
+                drawIcon(canvas, key.icon, iconCx, centerY, height * 0.88f, textColor)
+                textPaint.typeface = typeMedium
+                textPaint.textSize = height * 0.33f
+                textPaint.color = textColor
+                val textWidth = textPaint.measureText(key.text)
+                val textCx = min(
+                    iconCx + height * 0.40f + textWidth * 0.5f,
+                    right - textWidth * 0.5f - dp(7f)
+                )
+                drawCentered(canvas, key.text, textCx, centerY, textPaint)
+            } else {
+                drawIcon(canvas, key.icon, centerX, centerY, height, textColor)
+            }
         } else if (key.text.isNotEmpty()) {
             drawKeyText(canvas, key, centerX, centerY, width, height, textColor)
         }
@@ -552,7 +569,59 @@ class DevKeyboardView @JvmOverloads constructor(
             KeyIcon.GLOBE -> drawGlobeIcon(canvas, cx, cy, h, palette.globe)
             KeyIcon.EDIT -> drawEditIcon(canvas, cx, cy, h, color)
             KeyIcon.SPACE -> drawSpaceIcon(canvas, cx, cy, h, color)
+            KeyIcon.ARROW_LEFT -> drawArrowIcon(canvas, cx, cy, h, color, SWIPE_LEFT)
+            KeyIcon.ARROW_UP -> drawArrowIcon(canvas, cx, cy, h, color, SWIPE_UP)
+            KeyIcon.ARROW_DOWN -> drawArrowIcon(canvas, cx, cy, h, color, SWIPE_DOWN)
+            KeyIcon.ARROW_RIGHT -> drawArrowIcon(canvas, cx, cy, h, color, SWIPE_RIGHT)
         }
+    }
+
+    /**
+     * Arrow glyphs are drawn as vector paths instead of text: some device
+     * fonts substitute ←↑↓→ with wrong glyphs, while Path drawing (like the
+     * Shift/Backspace/Enter icons) always renders correctly.
+     * [direction] is SWIPE_LEFT/RIGHT/UP/DOWN = the way the arrow points.
+     */
+    private fun drawArrowIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int, direction: Int) {
+        strokeStyle(h * 0.08f, color)
+        val shaft = h * 0.27f
+        val head = h * 0.17f
+        path.reset()
+        when (direction) {
+            SWIPE_LEFT -> {
+                path.moveTo(cx + shaft, cy)
+                path.lineTo(cx - shaft, cy)
+                path.moveTo(cx - shaft, cy)
+                path.lineTo(cx - shaft + head, cy - head)
+                path.moveTo(cx - shaft, cy)
+                path.lineTo(cx - shaft + head, cy + head)
+            }
+            SWIPE_RIGHT -> {
+                path.moveTo(cx - shaft, cy)
+                path.lineTo(cx + shaft, cy)
+                path.moveTo(cx + shaft, cy)
+                path.lineTo(cx + shaft - head, cy - head)
+                path.moveTo(cx + shaft, cy)
+                path.lineTo(cx + shaft - head, cy + head)
+            }
+            SWIPE_UP -> {
+                path.moveTo(cx, cy + shaft)
+                path.lineTo(cx, cy - shaft)
+                path.moveTo(cx, cy - shaft)
+                path.lineTo(cx - head, cy - shaft + head)
+                path.moveTo(cx, cy - shaft)
+                path.lineTo(cx + head, cy - shaft + head)
+            }
+            else -> { // SWIPE_DOWN
+                path.moveTo(cx, cy - shaft)
+                path.lineTo(cx, cy + shaft)
+                path.moveTo(cx, cy + shaft)
+                path.lineTo(cx - head, cy + shaft - head)
+                path.moveTo(cx, cy + shaft)
+                path.lineTo(cx + head, cy + shaft - head)
+            }
+        }
+        canvas.drawPath(path, strokePaint)
     }
 
     private fun strokeStyle(width: Float, color: Int) {
@@ -1055,6 +1124,7 @@ class DevKeyboardView @JvmOverloads constructor(
         private const val SWIPE_LEFT = -1
         private const val SWIPE_RIGHT = 1
         private const val SWIPE_UP = 2
+        private const val SWIPE_DOWN = 3
         private const val GAP_DP = 4f
         private const val PADDING_DP = 5f
         private const val KEY_RADIUS_DP = 8f

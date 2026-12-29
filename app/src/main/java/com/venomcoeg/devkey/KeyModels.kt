@@ -40,6 +40,10 @@ object KeyIcon {
     const val GLOBE = 5
     const val EDIT = 6
     const val SPACE = 7
+    const val ARROW_LEFT = 8
+    const val ARROW_UP = 9
+    const val ARROW_DOWN = 10
+    const val ARROW_RIGHT = 11
 }
 
 object KeySwipe {

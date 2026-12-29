@@ -15,12 +15,13 @@ object DevKeyPrefs {
     const val DEFAULT_THEME_MODE = THEME_SYSTEM
 
     const val KEY_ACCENT = "accent"
+    const val ACCENT_HACKER = "hacker"
     const val ACCENT_MINT = "mint"
     const val ACCENT_CYAN = "cyan"
     const val ACCENT_PURPLE = "purple"
     const val ACCENT_AMBER = "amber"
     const val ACCENT_RED = "red"
-    const val DEFAULT_ACCENT = ACCENT_MINT
+    const val DEFAULT_ACCENT = ACCENT_HACKER
 
     const val KEY_BORDERS = "key_borders"
     const val KEY_POPUP = "key_popup"

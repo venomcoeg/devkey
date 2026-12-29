@@ -185,6 +185,16 @@
                     android:textSize="13sp" />
 
                 <RadioButton
+                    android:id="@+id/radio_accent_hacker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_hacker"
+                    android:text="@string/setting_accent_hacker"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
                     android:id="@+id/radio_accent_cyan"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"

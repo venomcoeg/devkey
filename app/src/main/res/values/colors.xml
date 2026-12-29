@@ -14,6 +14,7 @@
     <color name="devkey_text_secondary">#8B9BB0</color>
     <color name="devkey_symbol_hint">#A9D3CE</color>
     <color name="accent_mint">#3DDCC4</color>
+    <color name="accent_hacker">#39FF14</color>
     <color name="accent_cyan">#38BDF8</color>
     <color name="accent_purple">#8B7CF6</color>
     <color name="accent_amber">#F5B454</color>

@@ -59,6 +59,7 @@ object KeyboardTheme {
         DevKeyPrefs.ACCENT_PURPLE -> Pair(0x8B7CF6L, 0x634FE0L)
         DevKeyPrefs.ACCENT_AMBER -> Pair(0xF5B454L, 0xB45309L)
         DevKeyPrefs.ACCENT_RED -> Pair(0xF47067L, 0xD63B36L)
+        DevKeyPrefs.ACCENT_HACKER -> Pair(0x39FF14L, 0x00A844L)
         else -> Pair(0x3DDCC4L, 0x0B8576L)
     }
 

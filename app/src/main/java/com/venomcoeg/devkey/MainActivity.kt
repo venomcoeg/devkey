@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         val group = findViewById<RadioGroup>(R.id.group_accent)
         val saved = prefs.getString(DevKeyPrefs.KEY_ACCENT, DevKeyPrefs.DEFAULT_ACCENT)
         when (saved) {
+            DevKeyPrefs.ACCENT_HACKER -> group.check(R.id.radio_accent_hacker)
             DevKeyPrefs.ACCENT_CYAN -> group.check(R.id.radio_accent_cyan)
             DevKeyPrefs.ACCENT_PURPLE -> group.check(R.id.radio_accent_purple)
             DevKeyPrefs.ACCENT_AMBER -> group.check(R.id.radio_accent_amber)
@@ -99,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         }
         group.setOnCheckedChangeListener { _, checkedId ->
             val accent = when (checkedId) {
+                R.id.radio_accent_hacker -> DevKeyPrefs.ACCENT_HACKER
                 R.id.radio_accent_cyan -> DevKeyPrefs.ACCENT_CYAN
                 R.id.radio_accent_purple -> DevKeyPrefs.ACCENT_PURPLE
                 R.id.radio_accent_amber -> DevKeyPrefs.ACCENT_AMBER

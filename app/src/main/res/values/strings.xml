@@ -48,6 +48,7 @@
     <string name="setting_theme_dark">Gelap</string>
     <string name="setting_accent_title">Aksen warna</string>
     <string name="setting_accent_mint">Mint</string>
+    <string name="setting_accent_hacker">Hijau</string>
     <string name="setting_accent_cyan">Cyan</string>
     <string name="setting_accent_purple">Ungu</string>
     <string name="setting_accent_amber">Amber</string>

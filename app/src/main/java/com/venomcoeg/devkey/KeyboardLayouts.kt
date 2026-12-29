@@ -128,10 +128,10 @@ object KeyboardLayouts {
             act("Tab", KeyAction.TAB, weight = 1.02f),
             act("Ctrl", KeyAction.CTRL, style = MOD, weight = 1.08f),
             act("Alt", KeyAction.ALT, weight = 1.0f),
-            act("←", KeyAction.ARROW_LEFT, weight = 0.82f, repeatable = true),
-            act("↑", KeyAction.ARROW_UP, weight = 0.82f, repeatable = true),
-            act("↓", KeyAction.ARROW_DOWN, weight = 0.82f, repeatable = true),
-            act("→", KeyAction.ARROW_RIGHT, weight = 0.82f, repeatable = true),
+            act("", KeyAction.ARROW_LEFT, icon = KeyIcon.ARROW_LEFT, weight = 0.82f, repeatable = true),
+            act("", KeyAction.ARROW_UP, icon = KeyIcon.ARROW_UP, weight = 0.82f, repeatable = true),
+            act("", KeyAction.ARROW_DOWN, icon = KeyIcon.ARROW_DOWN, weight = 0.82f, repeatable = true),
+            act("", KeyAction.ARROW_RIGHT, icon = KeyIcon.ARROW_RIGHT, weight = 0.82f, repeatable = true),
             fnKey ?: act("Fn", KeyAction.LAYER_FN, style = MOD, weight = 0.96f),
             gearKey()
         ),
@@ -280,18 +280,18 @@ object KeyboardLayouts {
             KeyRow(
                 listOf(
                     act("Home", KeyAction.NAV_HOME, weight = 1.0f),
-                    act("← Word", KeyAction.NAV_WORD_LEFT, weight = 1.5f),
-                    act("↑", KeyAction.ARROW_UP, weight = 1.0f),
-                    act("Word →", KeyAction.NAV_WORD_RIGHT, weight = 1.5f),
+                    act("Word", KeyAction.NAV_WORD_LEFT, icon = KeyIcon.ARROW_LEFT, weight = 1.5f),
+                    act("", KeyAction.ARROW_UP, icon = KeyIcon.ARROW_UP, weight = 1.0f),
+                    act("Word", KeyAction.NAV_WORD_RIGHT, icon = KeyIcon.ARROW_RIGHT, weight = 1.5f),
                     act("End", KeyAction.NAV_END, weight = 1.0f)
                 )
             ),
             KeyRow(
                 listOf(
                     act("PgUp", KeyAction.NAV_PGUP),
-                    act("←", KeyAction.ARROW_LEFT, repeatable = true),
-                    act("↓", KeyAction.ARROW_DOWN, repeatable = true),
-                    act("→", KeyAction.ARROW_RIGHT, repeatable = true),
+                    act("", KeyAction.ARROW_LEFT, icon = KeyIcon.ARROW_LEFT, repeatable = true),
+                    act("", KeyAction.ARROW_DOWN, icon = KeyIcon.ARROW_DOWN, repeatable = true),
+                    act("", KeyAction.ARROW_RIGHT, icon = KeyIcon.ARROW_RIGHT, repeatable = true),
                     act("PgDn", KeyAction.NAV_PGDN)
                 )
             ),
@@ -363,7 +363,7 @@ object KeyboardLayouts {
             KeyRow(
                 listOf(
                     snippet("ssh user@host", "ssh", weight = 1f, hint = "ssh user@host"),
-                    snippet("git status -sb", "▶ git status", KeyAction.SNIPPET_RUN, hint = "git status -sb")
+                    snippet("git status -sb", "> git status", KeyAction.SNIPPET_RUN, hint = "git status -sb")
                 )
             ),
             KeyRow(
@@ -389,7 +389,7 @@ object KeyboardLayouts {
                     abcBottom(1.0f),
                     act("+ Macros", KeyAction.GEAR, style = MOD, weight = 1.6f),
                     snippet("git status -sb", "▶ git status", KeyAction.SNIPPET_RUN, weight = 1.9f),
-                    act("📋 Paste", KeyAction.NAV_PASTE, style = MOD, weight = 1.5f),
+                    act("Paste", KeyAction.NAV_PASTE, style = MOD, weight = 1.5f),
                     gearKey(0.8f)
                 )
             )
