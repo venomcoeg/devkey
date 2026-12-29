@@ -25,7 +25,7 @@
     <string name="emoji_backspace">Backspace</string>
 
     <string name="main_title">dKey</string>
-    <string name="main_subtitle">Keyboard coding untuk Android</string>
+    <string name="main_subtitle">Keyboard terminal 6 baris — bergaya TermKey</string>
     <string name="main_instructions">Aktifkan dKey di pengaturan keyboard, lalu pilih dKey sebagai keyboard aktif.</string>
 
     <string name="btn_enable_keyboard">Aktifkan Keyboard</string>
@@ -41,4 +41,31 @@
     <string name="btn_reset_keyboard_height">Reset Ukuran (100%)</string>
 
     <string name="enable_keyboard_fallback_hint">Buka Pengaturan &gt; Sistem &gt; Bahasa &amp; input &gt; Keyboard virtual untuk mengaktifkan dKey.</string>
+
+    <string name="setting_theme_title">Tema</string>
+    <string name="setting_theme_system">Sistem</string>
+    <string name="setting_theme_light">Terang</string>
+    <string name="setting_theme_dark">Gelap</string>
+    <string name="setting_accent_title">Aksen warna</string>
+    <string name="setting_accent_mint">Mint</string>
+    <string name="setting_accent_cyan">Cyan</string>
+    <string name="setting_accent_purple">Ungu</string>
+    <string name="setting_accent_amber">Amber</string>
+    <string name="setting_accent_red">Merah</string>
+    <string name="setting_key_borders">Batas tombol (outline tipis)</string>
+    <string name="setting_key_popup">Popup tombol saat ditekan</string>
+    <string name="setting_haptics">Getaran saat mengetik (haptic)</string>
+    <string name="setting_swipes">Geser tombol: ⌫ hapus kata, Space tempel, Enter → Esc, ⇧ → Ctrl+C</string>
+    <string name="setting_space_cursor">Geser kursor di tombol Space</string>
+    <string name="setting_word_pause">Jeda di batas kata saat ⌫ / Del / ← / → di-hold</string>
+    <string name="setting_auto_hide">Sembunyikan ikon aplikasi otomatis saat dKey aktif</string>
+    <string name="setting_long_press">Jeda long-press (hint pojok)</string>
+    <string name="setting_long_press_default" formatted="false">350 ms</string>
+    <string name="setting_long_press_value">%1$d ms</string>
+    <string name="setting_key_height">Tinggi tombol dasar</string>
+    <string name="setting_key_height_default" formatted="false">41 dp</string>
+    <string name="setting_key_height_value">%1$d dp</string>
+    <string name="btn_reset_size">Reset Ukuran &amp; Jeda</string>
+    <string name="btn_show_icon">Tampilkan Ikon di Launcher</string>
+    <string name="toast_icon_shown">Ikon aplikasi ditampilkan kembali</string>
 </resources>

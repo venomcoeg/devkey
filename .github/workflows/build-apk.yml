@@ -131,10 +131,11 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: dKey ${{ github.ref_name }}
           body: |
-            - **Ketik terasa instan seperti Gboard:** huruf, angka, dan simbol langsung dikirim saat jari menyentuh tombol (`ACTION_DOWN`), bukan menunggu jari diangkat, sehingga tidak ada lagi jeda saat mengetik cepat.
-            - **Long-press tetap akurat:** simbol long-press dan superscript angka menggantikan karakter yang baru diketik secara atomik, dan hanya bila tidak ada tombol lain (multi-touch, hapus, panah) yang menyela.
-            - **Lebih ringan:** state pointer dan timer long-press dipakai ulang (objek tidak dialokasikan tiap ketukan), getaran tombol tidak lagi menunda pengiriman karakter, dan haptic tetap aktif.
-            - **Fitur tetap:** UI dan letak tombol sama, Shift/Sft dan halaman simbol tetap berfungsi, baris angka `1–0` permanen dengan superscript, simbol coding via *long-press* + Shift, dialpad angka/PIN, mode password aman, ukuran keyboard, emoji, serta `Copy`/`Paste` dan panah seleksi.
+            - **Tampilan & susunan 6 baris ala TermKey:** satu view kustom yang digambar penuh ke `Canvas` (bitmap cache offscreen) — layer Shell/Code/Digits/Numpad/Nav/Fn/Macros, baris kontrol `Esc Tab Ctrl Alt ← ↑ ↓ → Fn ⚙`, hint pojok pada huruf, popup tombol in-window, dan ikon Shift/⌫/⏎/globe/gear digambar sendiri.
+            - **Performa tetap dijaga:** commit pada `ACTION_DOWN`, state pointer di-pool (tanpa alokasi per ketukan), semua rect tombol sudah dihitung di awal, dan cache bitmap hanya dibangun ulang saat tema/layer berubah.
+            - **Gaya & kustomisasi:** tema Terang/Gelap/Sistem, 5 aksen warna (Mint, Cyan, Ungu, Amber, Merah), tinggi tombol 34–64 dp, batas tombol, popup, haptic, jeda long-press 200–700 ms — semua dari Pengaturan.
+            - **Gestur:** geser ⌫ = hapus kata, Space ↑ = tempel, Enter ← = Esc, ⇧ → = Ctrl+C, geser kursor di Space, flick-down/long-press memakai legend, auto-pair kurung/kutip di layer Code, one-shot drag dari `{}`, serta jeda detent 140 ms di batas kata saat tombol di-hold.
+            - **Ikon launcher otomatis disembunyikan:** begitu dKey jadi keyboard aktif, ikon app disembunyikan otomatis (sekali jalan di background thread, tidak memengaruhi performa ketik); bisa ditampilkan lagi lewat tombol di Pengaturan.
 
             Signed release APK build from `${{ github.ref_name }}` (`${{ github.sha }}`).
           files: release/DevKey-release.apk
