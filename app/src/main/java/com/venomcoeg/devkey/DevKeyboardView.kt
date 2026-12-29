@@ -1,6 +1,13 @@
 package com.venomcoeg.devkey
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -8,68 +15,76 @@ import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Root keyboard view that owns the whole key touch pipeline.
+ * Fully custom-drawn TermKey-style keyboard.
  *
- * Pointers are tracked by pointerId (ACTION_POINTER_DOWN / ACTION_POINTER_UP),
- * so a second thumb is handled immediately while the first thumb is still
- * down. Long-press and repeat timers are kept per pointer and cancelled as
- * soon as that pointer lifts, slides off its key, or the IME resets its
- * window/session.
+ * One View renders the whole six-row keymap into a single offscreen bitmap
+ * (cached per layer/theme/modifier state) so every key press is one GPU blit
+ * plus a single pressed-key redraw. Pointer states are pooled so typing never
+ * allocates objects per tap, and all key rects are precomputed so touch
+ * hit-testing never walks a view tree.
  */
 class DevKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : LinearLayout(context, attrs, defStyleAttr) {
+) : View(context, attrs, defStyleAttr) {
 
     interface Listener {
-        /** Called immediately when a pointer lands on a key. */
-        fun onKeyDown(key: View, pointerId: Int)
-
-        /** Called when a pointer lifts on the same key without a long press. */
-        fun onKeyUp(key: View, pointerId: Int)
-
-        /** Called when the long-press timer fires. Return true if consumed. */
-        fun onKeyLongPress(key: View, pointerId: Int): Boolean
-
-        /** Called for each repeat tick (backspace key repeat). */
-        fun onKeyRepeat(key: View, pointerId: Int)
+        fun onKeyDown(key: KeySpec, pointerId: Int)
+        fun onKeyUp(key: KeySpec, pointerId: Int)
+        fun onKeyCancel(key: KeySpec, pointerId: Int)
+        fun onKeyLongPress(key: KeySpec, pointerId: Int): Boolean
+        fun onKeyFlick(key: KeySpec, pointerId: Int): Boolean
+        /** Returns extra ms to pause before the next repeat tick (0 = none). */
+        fun onKeyRepeat(key: KeySpec, pointerId: Int): Long
+        fun onKeySwipe(key: KeySpec, direction: Int, pointerId: Int): Boolean
+        fun onSpaceSlide(key: KeySpec, direction: Int, pointerId: Int)
+        fun onLayerChanged(layer: Layer)
     }
 
-    private class KeyConfig(
-        val longPressDelayMs: Long = 0L,
-        val repeatDelayMs: Long = 0L,
-        val repeatIntervalMs: Long = 0L
-    )
-
-    /**
-     * Reusable per-pointer state. Instances are pooled so fast typing does
-     * not allocate a fresh state object and timer Runnable on every key tap
-     * (fewer GC pauses while typing).
-     */
     private inner class PointerState {
-        var pointerId: Int = -1
-        lateinit var key: View
-        lateinit var config: KeyConfig
+        var pointerId = -1
+        var key: KeySpec? = null
+        var keyIndex = -1
+        var layerAtDown: Layer = Layer.SHELL
         var left = 0f
         var top = 0f
         var right = 0f
         var bottom = 0f
+        var downX = 0f
+        var downY = 0f
+        var active = false
         var longPressFired = false
-        // Created lazily only for keys that opt in to long-press/repeat and
-        // kept for reuse with the pooled state.
+        var flickFired = false
+        var slid = false
+        var slideAnchorX = 0f
+        var oneshot = false
+        var oneshotHoverIndex = -1
+        var oneshotMovedOut = false
+        var sourceLeft = 0f
+        var sourceTop = 0f
+        var sourceRight = 0f
+        var sourceBottom = 0f
         var longPressRunnable: Runnable? = null
         var repeatRunnable: RepeatRunnable? = null
 
-        fun bind(pointerId: Int, key: View, config: KeyConfig) {
-            this.pointerId = pointerId
-            this.key = key
-            this.config = config
+        fun reset() {
+            key = null
+            keyIndex = -1
+            active = true
             longPressFired = false
+            flickFired = false
+            slid = false
+            oneshot = false
+            oneshotHoverIndex = -1
+            oneshotMovedOut = false
         }
     }
 
@@ -77,136 +92,662 @@ class DevKeyboardView @JvmOverloads constructor(
         override fun run() {
             val pointerId = state.pointerId
             if (pointerStates.get(pointerId) !== state) return
-            listener?.onKeyRepeat(state.key, pointerId)
+            val key = state.key ?: return
+            val pause = listener?.onKeyRepeat(key, pointerId) ?: 0L
             if (pointerStates.get(pointerId) === state) {
-                handler.postDelayed(this, state.config.repeatIntervalMs)
+                uiHandler.postDelayed(this, REPEAT_INTERVAL_MS + pause.coerceAtLeast(0L))
             }
         }
     }
 
     private var listener: Listener? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val keyConfigs = HashMap<View, KeyConfig>()
+    private var prefs: SharedPreferences? = null
+    private var palette: KeyboardPalette = KeyboardTheme.defaultPalette()
+    private val density = resources.displayMetrics.density
+
+    private var layer: Layer = Layer.SHELL
+    private var flatKeys: List<KeySpec> = KeyboardLayouts.shell.keys
+    private var bounds = FloatArray(flatKeys.size * 4)
+    private var geometryDirty = true
+    private var cacheDirty = true
+    private var cacheBitmap: Bitmap? = null
+    private var cacheCanvas: Canvas? = null
+
+    private var keyHeightDp = DevKeyPrefs.DEFAULT_KEY_HEIGHT_DP
+    private var keyHeightPx = dp(DevKeyPrefs.DEFAULT_KEY_HEIGHT_DP.toFloat())
+    private var gapPx = dp(GAP_DP)
+    private var paddingPx = dp(PADDING_DP)
+    private var radiusPx = dp(KEY_RADIUS_DP)
+    private var keyPopup = true
+    private var bordersEnabled = false
+    private var hapticsEnabled = true
+    private var swipesEnabled = true
+    private var spaceCursorEnabled = true
+    private var longPressDelayMs = DevKeyPrefs.DEFAULT_LONG_PRESS_DELAY.toLong()
+
+    private var shiftVisual = 0
+    private var ctrlVisual = 0
+    private var altVisual = 0
+
+    private val typeMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = typeMedium
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = typeMedium
+    }
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = typeMedium
+    }
+    private val rectF = RectF()
+    private val path = Path()
+
+    private val uiHandler = Handler(Looper.getMainLooper())
     private val pointerStates = SparseArray<PointerState>()
     private val statePool = ArrayList<PointerState>(STATE_POOL_LIMIT)
-    private val pressCounts = HashMap<View, Int>()
-    private var pendingDownKey: View? = null
 
-    fun setKeyListener(listener: Listener?) {
+    init {
+        isHapticFeedbackEnabled = true
+        isFocusable = false
+    }
+
+    private fun dp(v: Float): Float = v * density
+
+    // ------------------------------------------------------------------ API
+
+    fun bind(listener: Listener, prefs: SharedPreferences) {
         this.listener = listener
+        this.prefs = prefs
+        reloadSettings()
     }
 
-    fun clearKeys() {
+    fun reloadSettings() {
+        val p = prefs ?: return
+        keyHeightDp = p.getInt(DevKeyPrefs.KEY_HEIGHT_DP, DevKeyPrefs.DEFAULT_KEY_HEIGHT_DP)
+            .coerceIn(DevKeyPrefs.MIN_KEY_HEIGHT_DP, DevKeyPrefs.MAX_KEY_HEIGHT_DP)
+        keyPopup = p.getBoolean(DevKeyPrefs.KEY_POPUP, true)
+        bordersEnabled = p.getBoolean(DevKeyPrefs.KEY_BORDERS, false)
+        hapticsEnabled = p.getBoolean(DevKeyPrefs.KEY_HAPTICS, true)
+        swipesEnabled = p.getBoolean(DevKeyPrefs.KEY_SWIPES, true)
+        spaceCursorEnabled = p.getBoolean(DevKeyPrefs.KEY_SPACE_CURSOR, true)
+        longPressDelayMs = p.getInt(
+            DevKeyPrefs.KEY_LONG_PRESS_DELAY,
+            DevKeyPrefs.DEFAULT_LONG_PRESS_DELAY
+        ).coerceIn(DevKeyPrefs.MIN_LONG_PRESS_DELAY, DevKeyPrefs.MAX_LONG_PRESS_DELAY).toLong()
+        palette = KeyboardTheme.resolve(p, resources.configuration.uiMode)
+        keyHeightPx = dp(keyHeightDp.toFloat())
+        geometryDirty = true
+        cacheDirty = true
+        requestLayout()
+        invalidate()
+    }
+
+    fun setModifierVisuals(shift: Int, ctrl: Int, alt: Int) {
+        if (shiftVisual == shift && ctrlVisual == ctrl && altVisual == alt) return
+        shiftVisual = shift
+        ctrlVisual = ctrl
+        altVisual = alt
+        cacheDirty = true
+        invalidate()
+    }
+
+    /** Drops every pointer and returns to the Shell layer (IME lifecycle reset). */
+    fun resetSession() {
         resetTouchState()
-        keyConfigs.clear()
+        layer = Layer.SHELL
+        flatKeys = KeyboardLayouts.shell.keys
+        if (bounds.size < flatKeys.size * 4) bounds = FloatArray(flatKeys.size * 4)
+        geometryDirty = true
+        cacheDirty = true
+        requestLayout()
+        invalidate()
     }
 
-    /**
-     * Registers a touch target. Keys without timing values only fire
-     * onKeyDown/onKeyUp; long-press and repeat are opt-in per key.
-     */
-    fun registerKey(
-        key: View,
-        longPressDelayMs: Long = 0L,
-        repeatDelayMs: Long = 0L,
-        repeatIntervalMs: Long = 0L
-    ) {
-        keyConfigs[key] = KeyConfig(longPressDelayMs, repeatDelayMs, repeatIntervalMs)
+    // ---------------------------------------------------------- lifecycle
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val layerObject = KeyboardLayouts.get(layer)
+        var rowScaleSum = 0f
+        for (row in layerObject.rows) rowScaleSum += row.heightScale
+        val gaps = (layerObject.rows.size - 1).coerceAtLeast(0)
+        val totalHeight =
+            (paddingPx * 2f + keyHeightPx * rowScaleSum + gapPx * gaps).roundToInt()
+        setMeasuredDimension(width, totalHeight)
     }
 
-    /**
-     * Drops every active pointer, pending long-press/repeat runnable and
-     * pressed visual. Safe to call from any IME lifecycle callback.
-     */
-    fun resetTouchState() {
-        for (i in 0 until pointerStates.size()) {
-            cancelPointerCallbacks(pointerStates.valueAt(i))
-        }
-        handler.removeCallbacksAndMessages(null)
-        pointerStates.clear()
-        // Keep pooled states; they are idle once callbacks were cancelled.
-        pendingDownKey = null
-        if (pressCounts.isNotEmpty()) {
-            for (key in pressCounts.keys) {
-                if (key.isPressed) key.isPressed = false
-            }
-            pressCounts.clear()
-        }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        geometryDirty = true
+        cacheDirty = true
     }
 
     override fun onDetachedFromWindow() {
         resetTouchState()
+        cacheBitmap?.recycle()
+        cacheBitmap = null
+        cacheCanvas = null
+        cacheDirty = true
         super.onDetachedFromWindow()
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                // Take over only when the touch starts on a registered key.
-                // Touches on the emoji grid/ScrollView stay with the children
-                // so scrolling and emoji tap handling keep working.
-                val key = findTargetAt(ev.x, ev.y)
-                pendingDownKey = key
-                return key != null
+    // ------------------------------------------------------------- drawing
+
+    override fun onDraw(canvas: Canvas) {
+        if (geometryDirty) rebuildGeometry()
+        if (cacheDirty || cacheBitmap == null) rebuildCache()
+        val bmp = cacheBitmap ?: return
+        canvas.drawBitmap(bmp, 0f, 0f, null)
+
+        var popupState: PointerState? = null
+        var popupKey: KeySpec? = null
+        var popupIndex = -1
+        for (i in 0 until pointerStates.size()) {
+            val state = pointerStates.valueAt(i)
+            if (state.oneshot) {
+                val hover = state.oneshotHoverIndex
+                if (hover in flatKeys.indices) {
+                    val key = flatKeys[hover]
+                    drawKey(canvas, key, hover, pressed = true)
+                    if (key.hasPopup) {
+                        popupState = state
+                        popupKey = key
+                        popupIndex = hover
+                    }
+                }
+                continue
             }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                val index = ev.actionIndex
-                val key = findTargetAt(ev.getX(index), ev.getY(index))
-                pendingDownKey = key
-                return key != null
-            }
-            else -> {
-                // A gesture owned by a child (emoji grid) must keep receiving
-                // its moves so scrolling works even while another pointer is
-                // holding a key. Key gestures are already routed to
-                // onTouchEvent once ACTION_DOWN is intercepted.
-                pendingDownKey = null
-                return false
+            val key = state.key ?: continue
+            val index = state.keyIndex
+            if (state.layerAtDown != layer || index !in flatKeys.indices) continue
+            drawKey(canvas, key, index, pressed = true)
+            if (key.hasPopup) {
+                popupState = state
+                popupKey = key
+                popupIndex = index
             }
         }
+        if (keyPopup && popupState != null && popupKey != null) {
+            drawPopup(canvas, popupKey, popupIndex, popupState)
+        }
     }
+
+    private fun rebuildGeometry() {
+        val width = width
+        if (width <= 0) {
+            geometryDirty = false
+            return
+        }
+        val layerObject = KeyboardLayouts.get(layer)
+        flatKeys = layerObject.keys
+        if (bounds.size < flatKeys.size * 4) bounds = FloatArray(flatKeys.size * 4)
+        val innerWidth = width - paddingPx * 2f
+        var y = paddingPx
+        var keyIndex = 0
+        for (row in layerObject.rows) {
+            val rowHeight = keyHeightPx * row.heightScale
+            var totalWeight = 0f
+            for (key in row.keys) totalWeight += key.weight
+            val usable = innerWidth - gapPx * (row.keys.size - 1)
+            var x = paddingPx
+            for (key in row.keys) {
+                val keyWidth = usable * (key.weight / totalWeight)
+                val offset = keyIndex * 4
+                bounds[offset] = x
+                bounds[offset + 1] = y
+                bounds[offset + 2] = x + keyWidth
+                bounds[offset + 3] = y + rowHeight
+                x += keyWidth + gapPx
+                keyIndex++
+            }
+            y += rowHeight + gapPx
+        }
+        geometryDirty = false
+        cacheDirty = true
+    }
+
+    private fun rebuildCache() {
+        val width = width
+        val height = height
+        if (width <= 0 || height <= 0) return
+        var bitmap = cacheBitmap
+        if (bitmap == null || bitmap.width != width || bitmap.height != height) {
+            bitmap?.recycle()
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            cacheBitmap = bitmap
+            cacheCanvas = Canvas(bitmap)
+        }
+        val canvas = cacheCanvas ?: return
+        canvas.drawColor(palette.background)
+        val keys = flatKeys
+        for (i in keys.indices) {
+            drawKey(canvas, keys[i], i, pressed = false)
+        }
+        cacheDirty = false
+    }
+
+    private fun drawKey(canvas: Canvas, key: KeySpec, index: Int, pressed: Boolean) {
+        val p = palette
+        val offset = index * 4
+        val left = bounds[offset]
+        val top = bounds[offset + 1]
+        val right = bounds[offset + 2]
+        val bottom = bounds[offset + 3]
+        val width = right - left
+        val height = bottom - top
+        val centerX = (left + right) * 0.5f
+        val centerY = (top + bottom) * 0.5f
+
+        var background: Int
+        var borderColor = 0
+        var forceBorder = false
+        var textColor: Int
+        when (key.style) {
+            KeyStyle.LETTER -> {
+                background = if (pressed) p.pressedLetter else p.keyLetter
+                borderColor = p.border
+                textColor = p.textPrimary
+            }
+            KeyStyle.ACTION -> {
+                background = if (pressed) p.pressedAction else p.keyAction
+                borderColor = p.border
+                textColor = p.textPrimary
+            }
+            KeyStyle.MODIFIER -> {
+                background = if (pressed) p.pressedModifier else p.keyModifier
+                borderColor = p.border
+                textColor = p.textPrimary
+            }
+            KeyStyle.SYMBOL -> {
+                background = if (pressed) p.pressedSymbol else p.keySymbol
+                borderColor = p.keySymbolBorder
+                textColor = if (p.dark) p.textPrimary else p.accentText
+            }
+            KeyStyle.ACTIVE -> {
+                if (p.dark) {
+                    background = if (pressed) p.pressedSymbol else p.keySymbol
+                    textColor = p.accent
+                } else {
+                    background = if (pressed) p.pressedAccent else p.accent
+                    textColor = p.onAccent
+                }
+                borderColor = p.accent
+                forceBorder = true
+            }
+            KeyStyle.ENTER -> {
+                background = if (pressed) p.pressedAccent else p.accent
+                textColor = p.onAccent
+            }
+            KeyStyle.SPACE -> {
+                background = if (pressed) p.pressedSpace else p.keySpace
+                borderColor = p.border
+                textColor = p.textMuted
+            }
+            else -> {
+                background = if (pressed) p.pressedSymbol else p.keySymbol
+                borderColor = p.keySymbolBorder
+                textColor = if (p.dark) p.textPrimary else p.accentText
+            }
+        }
+
+        if (key.isModifier) {
+            var modVisual = when (key.action) {
+                KeyAction.SHIFT -> shiftVisual
+                KeyAction.CTRL -> ctrlVisual
+                else -> altVisual
+            }
+            if (pressed && modVisual == 0) modVisual = 1
+            when (modVisual) {
+                1 -> {
+                    background = if (pressed) p.pressedModifier else p.keyModifier
+                    borderColor = p.accent
+                    forceBorder = true
+                    textColor = p.accent
+                }
+                2 -> {
+                    background = p.accent
+                    borderColor = 0
+                    forceBorder = false
+                    textColor = p.onAccent
+                }
+            }
+        }
+
+        rectF.set(left, top, right, bottom)
+        fillPaint.color = background
+        canvas.drawRoundRect(rectF, radiusPx, radiusPx, fillPaint)
+        if (bordersEnabled || forceBorder) {
+            val borderWidth = dp(if (forceBorder && bordersEnabled) 1.3f else 1f)
+            val inset = borderWidth * 0.5f
+            rectF.set(left + inset, top + inset, right - inset, bottom - inset)
+            strokePaint.color = borderColor
+            strokePaint.strokeWidth = borderWidth
+            strokePaint.style = Paint.Style.STROKE
+            canvas.drawRoundRect(rectF, radiusPx - inset, radiusPx - inset, strokePaint)
+        }
+        if (key.isModifier && modifierVisualOf(key) == 2) {
+            // Lock underline bar: solid accent fill stays until tapped again.
+            fillPaint.color = p.onAccent
+            val barWidth = height * 0.26f
+            val barHeight = height * 0.05f
+            rectF.set(
+                centerX - barWidth * 0.5f,
+                bottom - height * 0.17f,
+                centerX + barWidth * 0.5f,
+                bottom - height * 0.17f + barHeight
+            )
+            canvas.drawRoundRect(rectF, barHeight, barHeight, fillPaint)
+        }
+
+        if (key.icon != KeyIcon.NONE) {
+            drawIcon(canvas, key.icon, centerX, centerY, height, textColor)
+        } else if (key.text.isNotEmpty()) {
+            drawKeyText(canvas, key, centerX, centerY, width, height, textColor)
+        }
+        if (key.hint.isNotEmpty()) {
+            drawHint(canvas, key, left, top, right, bottom, height)
+        }
+    }
+
+    private fun modifierVisualOf(key: KeySpec): Int = when (key.action) {
+        KeyAction.SHIFT -> shiftVisual
+        KeyAction.CTRL -> ctrlVisual
+        KeyAction.ALT -> altVisual
+        else -> 0
+    }
+
+    private fun drawKeyText(
+        canvas: Canvas,
+        key: KeySpec,
+        centerX: Float,
+        centerY: Float,
+        width: Float,
+        height: Float,
+        textColor: Int
+    ) {
+        textPaint.color = textColor
+        textPaint.typeface = typeMedium
+        if (key.subLabel.isNotEmpty()) {
+            val mainSize = if (key.text.length <= 4) height * 0.36f else height * 0.32f
+            textPaint.textSize = mainSize
+            drawCentered(canvas, key.text, centerX, centerY - height * 0.10f, textPaint)
+            textPaint.textSize = height * 0.21f
+            textPaint.color = palette.textMuted
+            drawCentered(canvas, key.subLabel, centerX, centerY + height * 0.24f, textPaint)
+            return
+        }
+        var text = key.text
+        if (key.uppercase && shiftVisual != 0) text = key.upperText
+        val size = when {
+            key.style == KeyStyle.SNIPPET -> snippetTextSize(key, width, height)
+            key.uppercase -> height * 0.50f
+            key.text.length == 1 -> height * 0.48f
+            key.text.length == 2 -> height * 0.42f
+            key.text.length <= 4 -> height * 0.42f
+            else -> height * 0.35f
+        }
+        textPaint.textSize = size
+        drawCentered(canvas, text, centerX, centerY, textPaint)
+    }
+
+    private fun snippetTextSize(key: KeySpec, width: Float, height: Float): Float {
+        val base = height * 0.36f
+        textPaint.textSize = base
+        val measured = textPaint.measureText(key.text)
+        val available = width - dp(12f)
+        if (measured <= available || measured <= 0f) return base
+        return (base * available / measured).coerceAtLeast(height * 0.14f)
+    }
+
+    private fun drawHint(
+        canvas: Canvas,
+        key: KeySpec,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        height: Float
+    ) {
+        val p = palette
+        hintPaint.color = when (key.style) {
+            KeyStyle.SYMBOL, KeyStyle.SNIPPET -> p.hintOnSymbol
+            else -> p.textHint
+        }
+        var size = height * 0.25f
+        if (key.hint.length > 4) size = height * 0.19f
+        hintPaint.textSize = size
+        val available = (right - left) * 0.74f
+        val measured = hintPaint.measureText(key.hint)
+        if (measured > available && measured > 0f) {
+            size = (size * available / measured).coerceAtLeast(height * 0.12f)
+            hintPaint.textSize = size
+        }
+        val x = right - height * 0.11f
+        val baseline = top + height * 0.11f - hintPaint.ascent()
+        canvas.drawText(key.hint, x, baseline, hintPaint)
+    }
+
+    private fun drawCentered(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint) {
+        val baseline = cy - (paint.ascent() + paint.descent()) * 0.5f
+        canvas.drawText(text, cx, baseline, paint)
+    }
+
+    // ---------------------------------------------------------------- icons
+
+    private fun drawIcon(canvas: Canvas, icon: Int, cx: Float, cy: Float, h: Float, color: Int) {
+        when (icon) {
+            KeyIcon.SHIFT -> drawShiftIcon(canvas, cx, cy, h, color)
+            KeyIcon.BACKSPACE -> drawBackspaceIcon(canvas, cx, cy, h, color)
+            KeyIcon.ENTER -> drawEnterIcon(canvas, cx, cy, h, color)
+            KeyIcon.GEAR -> drawGearIcon(canvas, cx, cy, h, color)
+            KeyIcon.GLOBE -> drawGlobeIcon(canvas, cx, cy, h, palette.globe)
+            KeyIcon.EDIT -> drawEditIcon(canvas, cx, cy, h, color)
+            KeyIcon.SPACE -> drawSpaceIcon(canvas, cx, cy, h, color)
+        }
+    }
+
+    private fun strokeStyle(width: Float, color: Int) {
+        strokePaint.color = color
+        strokePaint.strokeWidth = width
+        strokePaint.style = Paint.Style.STROKE
+    }
+
+    private fun drawShiftIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.055f, color)
+        path.reset()
+        path.moveTo(cx, cy - h * 0.22f)
+        path.lineTo(cx + h * 0.24f, cy + h * 0.02f)
+        path.lineTo(cx + h * 0.085f, cy + h * 0.02f)
+        path.lineTo(cx + h * 0.085f, cy + h * 0.20f)
+        path.lineTo(cx - h * 0.085f, cy + h * 0.20f)
+        path.lineTo(cx - h * 0.085f, cy + h * 0.02f)
+        path.lineTo(cx - h * 0.24f, cy + h * 0.02f)
+        path.close()
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawBackspaceIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.055f, color)
+        val left = cx - h * 0.26f
+        val right = cx + h * 0.24f
+        val top = cy - h * 0.16f
+        val bottom = cy + h * 0.16f
+        val tag = cx - h * 0.07f
+        path.reset()
+        path.moveTo(tag, top)
+        path.lineTo(right, top)
+        path.lineTo(right, bottom)
+        path.lineTo(tag, bottom)
+        path.lineTo(left, cy)
+        path.close()
+        canvas.drawPath(path, strokePaint)
+        path.reset()
+        path.moveTo(cx - h * 0.02f, cy - h * 0.075f)
+        path.lineTo(cx + h * 0.12f, cy + h * 0.075f)
+        path.moveTo(cx + h * 0.12f, cy - h * 0.075f)
+        path.lineTo(cx - h * 0.02f, cy + h * 0.075f)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawEnterIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.07f, color)
+        path.reset()
+        path.moveTo(cx + h * 0.17f, cy - h * 0.16f)
+        path.lineTo(cx + h * 0.17f, cy + h * 0.06f)
+        path.lineTo(cx - h * 0.18f, cy + h * 0.06f)
+        path.moveTo(cx - h * 0.06f, cy - h * 0.07f)
+        path.lineTo(cx - h * 0.19f, cy + h * 0.06f)
+        path.lineTo(cx - h * 0.06f, cy + h * 0.19f)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawGearIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.05f, color)
+        canvas.drawCircle(cx, cy, h * 0.15f, strokePaint)
+        canvas.drawCircle(cx, cy, h * 0.045f, strokePaint)
+        path.reset()
+        var i = 0
+        while (i < 8) {
+            val angle = (Math.PI / 4.0) * i + Math.PI / 8.0
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            path.moveTo(cx + cosA * h * 0.15f, cy + sinA * h * 0.15f)
+            path.lineTo(cx + cosA * h * 0.225f, cy + sinA * h * 0.225f)
+            i++
+        }
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawGlobeIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.045f, color)
+        canvas.drawCircle(cx, cy, h * 0.20f, strokePaint)
+        rectF.set(cx - h * 0.085f, cy - h * 0.20f, cx + h * 0.085f, cy + h * 0.20f)
+        canvas.drawOval(rectF, strokePaint)
+        path.reset()
+        path.moveTo(cx - h * 0.20f, cy)
+        path.lineTo(cx + h * 0.20f, cy)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawEditIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        strokeStyle(h * 0.05f, color)
+        path.reset()
+        path.moveTo(cx - h * 0.18f, cy + h * 0.18f)
+        path.lineTo(cx - h * 0.15f, cy + h * 0.07f)
+        path.lineTo(cx + h * 0.11f, cy - h * 0.19f)
+        path.lineTo(cx + h * 0.21f, cy - h * 0.09f)
+        path.lineTo(cx - h * 0.05f, cy + h * 0.17f)
+        path.close()
+        canvas.drawPath(path, strokePaint)
+        path.reset()
+        path.moveTo(cx + h * 0.05f, cy - h * 0.13f)
+        path.lineTo(cx + h * 0.15f, cy - h * 0.03f)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawSpaceIcon(canvas: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
+        fillPaint.color = color
+        val dotRadius = h * 0.036f
+        val dotY = cy - h * 0.02f
+        var i = 1
+        while (i <= 3) {
+            val d = h * (0.40f + 0.115f * i)
+            canvas.drawCircle(cx - d, dotY, dotRadius, fillPaint)
+            canvas.drawCircle(cx + d, dotY, dotRadius, fillPaint)
+            i++
+        }
+        strokeStyle(h * 0.05f, color)
+        path.reset()
+        path.moveTo(cx - h * 0.28f, cy - h * 0.05f)
+        path.lineTo(cx - h * 0.28f, cy + h * 0.06f)
+        path.lineTo(cx + h * 0.28f, cy + h * 0.06f)
+        path.lineTo(cx + h * 0.28f, cy - h * 0.05f)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    // ---------------------------------------------------------------- popup
+
+    private fun drawPopup(canvas: Canvas, key: KeySpec, index: Int, state: PointerState) {
+        val p = palette
+        val offset = index * 4
+        val left = bounds[offset]
+        val top = bounds[offset + 1]
+        val right = bounds[offset + 2]
+        val keyWidth = right - left
+        val bubbleHeight = keyHeightPx * 1.22f
+        var label = if (key.uppercase) key.upperText else key.text
+        if (state.longPressFired || state.flickFired) {
+            label = if (key.action == KeyAction.PAIR) {
+                key.text + key.arg
+            } else if (key.hint.isNotEmpty()) {
+                key.hint
+            } else {
+                label
+            }
+        }
+        bubblePaint.textSize = if (label.length > 2) {
+            keyHeightPx * 0.34f
+        } else {
+            keyHeightPx * 0.50f
+        }
+        bubblePaint.color = p.textPrimary
+        val measured = bubblePaint.measureText(label)
+        val bubbleWidth = max(keyWidth * 0.92f, max(bubbleHeight * 0.95f, measured + dp(22f)))
+        val centerX = (left + right) * 0.5f
+        var bubbleLeft = centerX - bubbleWidth * 0.5f
+        bubbleLeft = bubbleLeft.coerceAtLeast(dp(2f))
+        if (bubbleLeft + bubbleWidth > width - dp(2f)) {
+            bubbleLeft = width - dp(2f) - bubbleWidth
+        }
+        val bubbleTop = (top - bubbleHeight * 0.86f).coerceAtLeast(dp(2f))
+        val bubbleBottom = bubbleTop + bubbleHeight
+        val radius = radiusPx + dp(3f)
+        rectF.set(bubbleLeft, bubbleTop, bubbleLeft + bubbleWidth, bubbleBottom)
+        fillPaint.color = p.popupBackground
+        canvas.drawRoundRect(rectF, radius, radius, fillPaint)
+        strokePaint.color = p.popupBorder
+        strokePaint.strokeWidth = dp(1f)
+        strokePaint.style = Paint.Style.STROKE
+        rectF.inset(dp(0.5f), dp(0.5f))
+        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+        drawCentered(canvas, label, bubbleLeft + bubbleWidth * 0.5f, bubbleTop + bubbleHeight * 0.5f, bubblePaint)
+    }
+
+    // ------------------------------------------------------------- touching
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = event.actionIndex
-                val pointerId = event.getPointerId(index)
-                val x = event.getX(index)
-                val y = event.getY(index)
-                // Reuse the hit-test result from onInterceptTouchEvent for this
-                // event so a key press only walks the view tree once.
-                val key = pendingDownKey ?: findTargetAt(x, y)
-                pendingDownKey = null
-                if (key != null) {
-                    handlePointerDown(pointerId, key)
-                    return true
-                }
-                return pointerStates.size() > 0
+                handleDown(event.getPointerId(index), event.getX(index), event.getY(index))
+                return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val count = event.pointerCount
-                for (i in 0 until count) {
-                    val pointerId = event.getPointerId(i)
-                    val state = pointerStates.get(pointerId) ?: continue
-                    val x = event.getX(i)
-                    val y = event.getY(i)
-                    if (x < state.left || x >= state.right || y < state.top || y >= state.bottom) {
-                        // Finger slid to another key/area: cancel this
-                        // pointer's press and timers immediately.
-                        cancelPointer(state)
+                var i = 0
+                while (i < count) {
+                    val id = event.getPointerId(i)
+                    if (pointerStates.get(id) != null) {
+                        handleMove(id, event.getX(i), event.getY(i))
                     }
+                    i++
                 }
                 return true
             }
             MotionEvent.ACTION_POINTER_UP,
             MotionEvent.ACTION_UP -> {
                 val index = event.actionIndex
-                handlePointerUp(
-                    event.getPointerId(index),
-                    event.getX(index),
-                    event.getY(index)
-                )
+                handleUp(event.getPointerId(index), event.getX(index), event.getY(index))
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -217,157 +758,305 @@ class DevKeyboardView @JvmOverloads constructor(
         return pointerStates.size() > 0
     }
 
-    private fun handlePointerDown(pointerId: Int, key: View) {
+    private fun handleDown(pointerId: Int, x: Float, y: Float) {
         pointerStates.get(pointerId)?.let { cancelPointer(it) }
-        val config = keyConfigs[key] ?: return
-        val state = obtainState(pointerId, key, config)
-        fillBoundsInRoot(key, state)
+        if (geometryDirty) rebuildGeometry()
+        val index = findKeyIndexAt(x, y)
+        if (index < 0) return
+        val key = flatKeys[index]
+        val state = obtainState(pointerId)
+        state.reset()
+        state.key = key
+        state.keyIndex = index
+        state.layerAtDown = layer
+        val offset = index * 4
+        state.left = bounds[offset]
+        state.top = bounds[offset + 1]
+        state.right = bounds[offset + 2]
+        state.bottom = bounds[offset + 3]
+        state.downX = x
+        state.downY = y
+        state.slideAnchorX = x
         pointerStates.put(pointerId, state)
 
-        setKeyPressed(key, true)
-        // Commit / fire the key action first so text reaches the editor as
-        // early as possible; haptic feedback must not delay it.
-        listener?.onKeyDown(key, pointerId)
-
-        // The listener may have reset touch state (for example when a key
-        // changes the visible panel); do not vibrate or schedule timers for
-        // a dead pointer.
-        if (pointerStates.get(pointerId) !== state) return
-
-        // Light, non-blocking haptic on key down (respects system haptic
-        // settings); long-press still fires its own stronger feedback.
-        key.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-
-        if (config.longPressDelayMs > 0L) {
-            val longPress = state.longPressRunnable ?: Runnable {
-                val activePointerId = state.pointerId
-                if (pointerStates.get(activePointerId) !== state) return@Runnable
-                if (state.longPressFired) return@Runnable
-                if (listener?.onKeyLongPress(state.key, activePointerId) == true) {
-                    state.longPressFired = true
-                }
-            }.also { state.longPressRunnable = it }
-            handler.postDelayed(longPress, config.longPressDelayMs)
+        if (key.action == KeyAction.OPEN_CODE) {
+            startOneshot(state)
+            listener?.onKeyDown(key, pointerId)
+            hapticTap()
+            invalidate()
+            return
         }
-        if (config.repeatDelayMs > 0L) {
-            val repeat = state.repeatRunnable ?: RepeatRunnable(state).also {
-                state.repeatRunnable = it
+
+        listener?.onKeyDown(key, pointerId)
+        if (pointerStates.get(pointerId) !== state) return
+        hapticTap()
+        scheduleTimers(state)
+        invalidate()
+    }
+
+    private fun handleMove(pointerId: Int, x: Float, y: Float) {
+        val state = pointerStates.get(pointerId) ?: return
+        if (geometryDirty) rebuildGeometry()
+        if (state.oneshot) {
+            val insideSource = x >= state.sourceLeft && x < state.sourceRight &&
+                y >= state.sourceTop && y < state.sourceBottom
+            if (!insideSource) state.oneshotMovedOut = true
+            val hover = if (insideSource) -1 else findKeyIndexAt(x, y)
+            if (hover != state.oneshotHoverIndex) {
+                state.oneshotHoverIndex = hover
+                invalidate()
             }
-            handler.postDelayed(repeat, config.repeatDelayMs)
+            return
+        }
+        val key = state.key ?: return
+        if (state.layerAtDown != layer) return
+        val dx = x - state.downX
+        val dy = y - state.downY
+
+        if (key.hintIsLegend && !key.isLayerKey && !state.longPressFired && !state.flickFired) {
+            val threshold = keyHeightPx * 0.55f
+            if (dy > threshold && dy > abs(dx) * 1.2f) {
+                if (listener?.onKeyFlick(key, pointerId) == true) {
+                    state.flickFired = true
+                    hapticLong()
+                    invalidate()
+                }
+            }
+        }
+
+        if (key.action == KeyAction.SPACE && spaceCursorEnabled) {
+            val step = dp(10f)
+            val delta = x - state.slideAnchorX
+            val vertical = abs(y - state.downY)
+            if (vertical < keyHeightPx * 0.65f && abs(delta) >= step) {
+                val direction = if (delta > 0f) 1 else -1
+                val steps = (abs(delta) / step).toInt()
+                for (s in 0 until steps) {
+                    listener?.onSpaceSlide(key, direction, pointerId)
+                }
+                state.slideAnchorX += direction * steps * step
+                state.slid = true
+                invalidate()
+            }
         }
     }
 
-    private fun obtainState(pointerId: Int, key: View, config: KeyConfig): PointerState {
+    private fun handleUp(pointerId: Int, x: Float, y: Float) {
+        val state = pointerStates.get(pointerId) ?: return
+        pointerStates.remove(pointerId)
+        cancelStateCallbacks(state)
+        if (geometryDirty) rebuildGeometry()
+        if (state.oneshot) {
+            finishOneshot(state)
+            recycleState(state)
+            invalidate()
+            return
+        }
+        val key = state.key
+        state.active = false
+        if (key != null && !state.longPressFired && !state.flickFired && state.layerAtDown == layer) {
+            val dx = x - state.downX
+            val dy = y - state.downY
+            var swiped = false
+            val threshold = dp(22f)
+            if (swipesEnabled && abs(dx) > abs(dy) * 1.3f && abs(dx) > threshold) {
+                if (dx < 0f && (key.swipe and KeySwipe.LEFT) != 0) {
+                    swiped = listener?.onKeySwipe(key, SWIPE_LEFT, pointerId) == true
+                } else if (dx > 0f && (key.swipe and KeySwipe.RIGHT) != 0) {
+                    swiped = listener?.onKeySwipe(key, SWIPE_RIGHT, pointerId) == true
+                }
+            } else if (swipesEnabled && !state.slid &&
+                abs(dy) > abs(dx) * 1.2f && abs(dy) > threshold
+            ) {
+                if (dy < 0f && (key.swipe and KeySwipe.UP) != 0) {
+                    swiped = listener?.onKeySwipe(key, SWIPE_UP, pointerId) == true
+                }
+            }
+            if (!swiped) {
+                if (key.isLayerKey) {
+                    handleLayerKey(key)
+                } else if (key.action != KeyAction.SPACE || !state.slid) {
+                    listener?.onKeyUp(key, pointerId)
+                }
+            }
+        }
+        recycleState(state)
+        invalidate()
+    }
+
+    private fun handleLayerKey(key: KeySpec) {
+        when (key.action) {
+            KeyAction.LAYER_123 -> switchLayer(Layer.DIGITS, null)
+            KeyAction.LAYER_NAV -> switchLayer(if (layer == Layer.NAV) Layer.SHELL else Layer.NAV, null)
+            KeyAction.LAYER_FN -> switchLayer(if (layer == Layer.FN) Layer.SHELL else Layer.FN, null)
+            KeyAction.LAYER_ABC -> switchLayer(Layer.SHELL, null)
+            KeyAction.LAYER_CODE -> switchLayer(Layer.CODE, null)
+            else -> Unit
+        }
+    }
+
+    private fun startOneshot(state: PointerState) {
+        state.oneshot = true
+        state.sourceLeft = state.left
+        state.sourceTop = state.top
+        state.sourceRight = state.right
+        state.sourceBottom = state.bottom
+        state.oneshotHoverIndex = -1
+        state.oneshotMovedOut = false
+        state.key = null
+        switchLayerKeep(state, Layer.CODE)
+    }
+
+    private fun finishOneshot(state: PointerState) {
+        val hover = state.oneshotHoverIndex
+        val pointerId = state.pointerId
+        if (hover in flatKeys.indices) {
+            val key = flatKeys[hover]
+            listener?.onKeyDown(key, pointerId)
+            listener?.onKeyUp(key, pointerId)
+            switchLayer(Layer.SHELL, null)
+        } else if (state.oneshotMovedOut) {
+            switchLayer(Layer.SHELL, null)
+        }
+        // Release without leaving the {} key simply stays on the Code layer.
+    }
+
+    private fun switchLayer(newLayer: Layer, keepState: PointerState?) {
+        if (layer == newLayer && keepState == null) return
+        switchLayerKeep(keepState, newLayer)
+    }
+
+    private fun switchLayerKeep(keepState: PointerState?, newLayer: Layer) {
+        val toCancel = ArrayList<PointerState>(pointerStates.size())
+        for (i in 0 until pointerStates.size()) {
+            val state = pointerStates.valueAt(i)
+            if (state !== keepState) toCancel.add(state)
+        }
+        for (state in toCancel) cancelPointer(state)
+        layer = newLayer
+        flatKeys = KeyboardLayouts.get(newLayer).keys
+        if (bounds.size < flatKeys.size * 4) bounds = FloatArray(flatKeys.size * 4)
+        geometryDirty = true
+        cacheDirty = true
+        listener?.onLayerChanged(newLayer)
+        requestLayout()
+        invalidate()
+    }
+
+    private fun scheduleTimers(state: PointerState) {
+        val key = state.key ?: return
+        if (key.action == KeyAction.LAYER_123 || key.hintIsLegend || key.longPress != null) {
+            val longPress = state.longPressRunnable ?: Runnable {
+                val pointerId = state.pointerId
+                if (pointerStates.get(pointerId) !== state) return@Runnable
+                if (state.longPressFired || state.flickFired) return@Runnable
+                val currentKey = state.key ?: return@Runnable
+                when {
+                    currentKey.action == KeyAction.LAYER_123 -> {
+                        state.longPressFired = true
+                        switchLayer(Layer.NUMPAD, null)
+                        hapticLong()
+                    }
+                    currentKey.longPress != null -> {
+                        state.longPressFired = true
+                        switchLayer(Layer.MACROS, null)
+                        hapticLong()
+                    }
+                    listener?.onKeyLongPress(currentKey, pointerId) == true -> {
+                        state.longPressFired = true
+                        hapticLong()
+                        invalidate()
+                    }
+                }
+            }.also { state.longPressRunnable = it }
+            uiHandler.postDelayed(longPress, longPressDelayMs)
+        }
+        if (key.repeatable) {
+            val repeat = state.repeatRunnable ?: RepeatRunnable(state).also { state.repeatRunnable = it }
+            uiHandler.postDelayed(repeat, REPEAT_DELAY_MS)
+        }
+    }
+
+    private fun findKeyIndexAt(x: Float, y: Float): Int {
+        val count = flatKeys.size
+        var i = 0
+        while (i < count) {
+            val offset = i * 4
+            if (x >= bounds[offset] && x < bounds[offset + 2] &&
+                y >= bounds[offset + 1] && y < bounds[offset + 3]
+            ) {
+                return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun resetTouchState() {
+        val states = ArrayList<PointerState>(pointerStates.size())
+        for (i in 0 until pointerStates.size()) {
+            states.add(pointerStates.valueAt(i))
+        }
+        pointerStates.clear()
+        uiHandler.removeCallbacksAndMessages(null)
+        for (state in states) {
+            state.active = false
+            cancelStateCallbacks(state)
+            state.key?.let { listener?.onKeyCancel(it, state.pointerId) }
+            recycleState(state)
+        }
+    }
+
+    private fun cancelPointer(state: PointerState) {
+        if (pointerStates.get(state.pointerId) === state) {
+            pointerStates.remove(state.pointerId)
+        }
+        state.active = false
+        cancelStateCallbacks(state)
+        state.key?.let { listener?.onKeyCancel(it, state.pointerId) }
+        recycleState(state)
+    }
+
+    private fun cancelStateCallbacks(state: PointerState) {
+        state.longPressRunnable?.let { uiHandler.removeCallbacks(it) }
+        state.repeatRunnable?.let { uiHandler.removeCallbacks(it) }
+    }
+
+    private fun obtainState(pointerId: Int): PointerState {
         val state = if (statePool.isNotEmpty()) {
             statePool.removeAt(statePool.size - 1)
         } else {
             PointerState()
         }
-        state.bind(pointerId, key, config)
+        state.pointerId = pointerId
         return state
     }
 
     private fun recycleState(state: PointerState) {
+        state.key = null
+        state.oneshot = false
         if (statePool.size < STATE_POOL_LIMIT) {
             statePool.add(state)
         }
     }
 
-    private fun handlePointerUp(pointerId: Int, x: Float, y: Float) {
-        val state = pointerStates.get(pointerId) ?: return
-        pointerStates.remove(pointerId)
-        cancelPointerCallbacks(state)
-        setKeyPressed(state.key, false)
-        val insideKey = x >= state.left && x < state.right &&
-            y >= state.top && y < state.bottom
-        if (insideKey && !state.longPressFired) {
-            listener?.onKeyUp(state.key, pointerId)
-        }
-        recycleState(state)
+    private fun hapticTap() {
+        if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
-    private fun cancelPointer(state: PointerState) {
-        if (pointerStates.get(state.pointerId) !== state) return
-        pointerStates.remove(state.pointerId)
-        cancelPointerCallbacks(state)
-        setKeyPressed(state.key, false)
-        recycleState(state)
-    }
-
-    private fun cancelPointerCallbacks(state: PointerState) {
-        state.longPressRunnable?.let { handler.removeCallbacks(it) }
-        state.repeatRunnable?.let { handler.removeCallbacks(it) }
-    }
-
-    private fun setKeyPressed(key: View, pressed: Boolean) {
-        if (pressed) {
-            val count = pressCounts[key] ?: 0
-            pressCounts[key] = count + 1
-            if (count == 0 && !key.isPressed) key.isPressed = true
-        } else {
-            val count = pressCounts[key] ?: return
-            if (count <= 1) {
-                pressCounts.remove(key)
-                if (key.isPressed) key.isPressed = false
-            } else {
-                pressCounts[key] = count - 1
-            }
-        }
-    }
-
-    private fun fillBoundsInRoot(key: View, state: PointerState) {
-        var left = key.left.toFloat()
-        var top = key.top.toFloat()
-        var right = key.right.toFloat()
-        var bottom = key.bottom.toFloat()
-        var current: View = key
-        while (true) {
-            val parent = current.parent as? View ?: break
-            // Stop before adding this view's own offset: MotionEvent
-            // coordinates in onTouchEvent are relative to this view.
-            if (parent === this) break
-            val offsetX = parent.left - parent.scrollX
-            val offsetY = parent.top - parent.scrollY
-            left += offsetX
-            top += offsetY
-            right += offsetX
-            bottom += offsetY
-            current = parent
-        }
-        state.left = left
-        state.top = top
-        state.right = right
-        state.bottom = bottom
-    }
-
-    private fun findTargetAt(x: Float, y: Float): View? = findTargetIn(this, x, y)
-
-    private fun findTargetIn(group: ViewGroup, x: Float, y: Float): View? {
-        for (i in group.childCount - 1 downTo 0) {
-            val child = group.getChildAt(i)
-            if (child.visibility != View.VISIBLE) continue
-            // Emoji cells are normal clickable views, not registered keys.
-            // Skip the scroll container instead of walking ~100 cells on
-            // every touch down; its top-bar buttons are siblings and stay
-            // reachable through the normal path.
-            if (child.id == R.id.emoji_scroll) continue
-            val childX = x + group.scrollX - child.left
-            val childY = y + group.scrollY - child.top
-            if (childX < 0f || childY < 0f ||
-                childX >= child.width.toFloat() || childY >= child.height.toFloat()
-            ) {
-                continue
-            }
-            if (child is ViewGroup) {
-                val hit = findTargetIn(child, childX, childY)
-                if (hit != null) return hit
-            }
-            if (keyConfigs.containsKey(child)) return child
-        }
-        return null
+    private fun hapticLong() {
+        if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
     private companion object {
         private const val STATE_POOL_LIMIT = 10
+        private const val REPEAT_DELAY_MS = 400L
+        private const val REPEAT_INTERVAL_MS = 50L
+        private const val SWIPE_LEFT = -1
+        private const val SWIPE_RIGHT = 1
+        private const val SWIPE_UP = 2
+        private const val GAP_DP = 4f
+        private const val PADDING_DP = 5f
+        private const val KEY_RADIUS_DP = 8f
     }
 }

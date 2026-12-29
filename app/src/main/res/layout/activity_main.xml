@@ -68,17 +68,193 @@
                 app:backgroundTint="@color/devkey_key"
                 app:cornerRadius="12dp" />
 
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_auto_hide"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:minHeight="40dp"
+                android:text="@string/setting_auto_hide"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_hide_icon"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="6dp"
                 android:text="@string/btn_hide_icon"
                 android:textAllCaps="false"
                 android:textColor="@color/devkey_text_primary"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 app:backgroundTint="@color/devkey_key_pressed"
                 app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_show_icon"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:text="@string/btn_show_icon"
+                android:textAllCaps="false"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:backgroundTint="@color/devkey_key"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/setting_theme_title"
+                android:textColor="@color/devkey_text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/group_theme"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/radio_theme_system"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/devkey_accent"
+                    android:text="@string/setting_theme_system"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_theme_light"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/devkey_accent"
+                    android:text="@string/setting_theme_light"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_theme_dark"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/devkey_accent"
+                    android:text="@string/setting_theme_dark"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/setting_accent_title"
+                android:textColor="@color/devkey_text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/group_accent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/radio_accent_mint"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_mint"
+                    android:text="@string/setting_accent_mint"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_accent_cyan"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_cyan"
+                    android:text="@string/setting_accent_cyan"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_accent_purple"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_purple"
+                    android:text="@string/setting_accent_purple"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_accent_amber"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_amber"
+                    android:text="@string/setting_accent_amber"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radio_accent_red"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/accent_red"
+                    android:text="@string/setting_accent_red"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_key_borders"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="40dp"
+                android:text="@string/setting_key_borders"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_key_popup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/setting_key_popup"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_haptics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/setting_haptics"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
         </LinearLayout>
 
         <LinearLayout
@@ -99,36 +275,102 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/keyboard_height_title"
+                    android:text="@string/setting_long_press"
                     android:textColor="@color/devkey_text_primary"
                     android:textSize="15sp" />
 
                 <TextView
-                    android:id="@+id/tv_keyboard_height_value"
+                    android:id="@+id/tv_long_press_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/keyboard_height_default_value"
+                    android:text="@string/setting_long_press_default"
                     android:textColor="@color/devkey_accent"
                     android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <SeekBar
-                android:id="@+id/seekbar_keyboard_height"
+                android:id="@+id/seekbar_long_press"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:max="55"
-                android:progress="25"
+                android:layout_marginTop="8dp"
+                android:max="20"
+                android:progress="6"
+                android:progressTint="@color/devkey_accent"
+                android:thumbTint="@color/devkey_accent" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_swipes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="40dp"
+                android:text="@string/setting_swipes"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_space_cursor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/setting_space_cursor"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switch_word_pause"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/setting_word_pause"
+                android:textColor="@color/devkey_text_primary"
+                android:textSize="14sp"
+                app:useMaterialThemeColors="true" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/setting_key_height"
+                    android:textColor="@color/devkey_text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_key_height_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_key_height_default"
+                    android:textColor="@color/devkey_accent"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekbar_key_height"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:max="30"
+                android:progress="7"
                 android:progressTint="@color/devkey_accent"
                 android:thumbTint="@color/devkey_accent" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_reset_keyboard_height"
+                android:id="@+id/btn_reset_size"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:text="@string/btn_reset_keyboard_height"
+                android:layout_marginTop="10dp"
+                android:text="@string/btn_reset_size"
                 android:textAllCaps="false"
                 android:textColor="@color/devkey_text_primary"
                 android:textSize="14sp"
