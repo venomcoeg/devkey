@@ -14,7 +14,6 @@ import android.util.SparseLongArray
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodManager
 import java.text.BreakIterator
 import java.util.Locale
@@ -866,22 +865,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private fun switchIme() {
         try {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            val selectedId = Settings.Secure.getString(
-                contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD
-            )
-            var target: InputMethodInfo? = null
-            for (method in imm.getEnabledInputMethodList()) {
-                val id = method.id
-                if (id == selectedId) continue
-                if (id.startsWith("$packageName/")) continue
-                target = method
-                break
-            }
-            if (target != null) {
-                imm.switchInputMethod(target.id)
-            } else {
-                imm.showInputMethodPicker()
-            }
+            // switchInputMethod(String) is a hidden API; the public contract is
+            // the system picker, which lists every enabled IME (including dKey).
+            imm.showInputMethodPicker()
         } catch (ignored: Exception) {
         }
     }
