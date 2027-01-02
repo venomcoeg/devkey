@@ -46,6 +46,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     private lateinit var keyboardView: DevKeyboardView
     private var wordBoundaryPause = true
     private var autoHideDone = false
+    private var numericInputMode = false
 
     private val preferenceChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -87,6 +88,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val view = DevKeyboardView(this)
         keyboardView = view
         view.bind(this, prefs)
+        view.setDialpadMode(numericInputMode)
         publishModifierVisuals()
         return view
     }
@@ -94,6 +96,7 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         resetSessionState()
+        applyInputTypeMode(attribute)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -166,13 +169,24 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
         val inputType = info?.inputType ?: 0
         val inputClass = inputType and EditorInfo.TYPE_MASK_CLASS
         val variation = inputType and EditorInfo.TYPE_MASK_VARIATION
+        // EditorInfo.inputType packs flags in the high bits and the class /
+        // variation in masked bitfields. Never compare the raw inputType:
+        // banking/e-wallet PIN fields use flags such as NO_SUGGESTIONS,
+        // DECIMAL, SIGNED or NUMBER_VARIATION_PASSWORD alongside the class.
+        val isNumberOrPhone = inputClass == EditorInfo.TYPE_CLASS_NUMBER ||
+            inputClass == EditorInfo.TYPE_CLASS_PHONE
         val passwordInput = inputClass == EditorInfo.TYPE_CLASS_TEXT && (
             variation == EditorInfo.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                 variation == EditorInfo.TYPE_TEXT_VARIATION_WEB_PASSWORD
             )
-        val numberPassword = inputClass == EditorInfo.TYPE_CLASS_NUMBER &&
+        val numberPassword = isNumberOrPhone &&
             variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD
+
+        // Number/phone class takes priority over every password variation so
+        // PIN/OTP/phone fields always get the large numeric dialpad. Text
+        // password fields keep normal QWERTY (without candidates/prediction).
+        numericInputMode = isNumberOrPhone
         if (passwordInput || numberPassword) {
             // No candidate strip or extracted-text preview on password fields;
             // the keyboard never stores input.
@@ -183,6 +197,9 @@ class DevKeyService : InputMethodService(), DevKeyboardView.Listener {
             }
             setCandidatesViewShown(false)
             setExtractViewShown(false)
+        }
+        if (::keyboardView.isInitialized) {
+            keyboardView.setDialpadMode(isNumberOrPhone)
         }
     }
 

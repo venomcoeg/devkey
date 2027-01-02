@@ -272,6 +272,39 @@ object KeyboardLayouts {
         )
     )
 
+    private const val DIAL_ROW_SCALE = 1.32f
+
+    private fun dialKey(digit: String) = KeySpec(
+        action = KeyAction.CHAR,
+        text = digit,
+        style = LET
+    )
+
+    /**
+     * Large numeric dialpad shown automatically for TYPE_CLASS_NUMBER and
+     * TYPE_CLASS_PHONE fields (PIN, OTP, phone number, banking/e-wallet apps).
+     */
+    val dialpad: KeyLayer = KeyLayer(
+        listOf(
+            KeyRow(listOf(dialKey("1"), dialKey("2"), dialKey("3")), DIAL_ROW_SCALE),
+            KeyRow(listOf(dialKey("4"), dialKey("5"), dialKey("6")), DIAL_ROW_SCALE),
+            KeyRow(listOf(dialKey("7"), dialKey("8"), dialKey("9")), DIAL_ROW_SCALE),
+            KeyRow(
+                listOf(
+                    backspaceKey(1f),
+                    dialKey("0"),
+                    KeySpec(
+                        action = KeyAction.ENTER,
+                        text = "Selesai",
+                        style = KeyStyle.ENTER,
+                        weight = 1f
+                    )
+                ),
+                DIAL_ROW_SCALE
+            )
+        )
+    )
+
     private val navShortcutHints = listOf("Ctrl+C", "Ctrl+R", "Ctrl+L", "Ctrl+W", "Ctrl+U")
 
     val nav: KeyLayer = KeyLayer(
@@ -401,6 +434,7 @@ object KeyboardLayouts {
         Layer.CODE -> code
         Layer.DIGITS -> digits
         Layer.NUMPAD -> numpad
+        Layer.DIALPAD -> dialpad
         Layer.NAV -> nav
         Layer.FN -> fn
         Layer.MACROS -> macros

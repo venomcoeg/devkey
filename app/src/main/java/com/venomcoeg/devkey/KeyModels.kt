@@ -3,7 +3,7 @@ package com.venomcoeg.devkey
 import java.util.Locale
 
 enum class Layer {
-    SHELL, CODE, DIGITS, NUMPAD, NAV, FN, MACROS
+    SHELL, CODE, DIGITS, NUMPAD, DIALPAD, NAV, FN, MACROS
 }
 
 enum class KeyAction {

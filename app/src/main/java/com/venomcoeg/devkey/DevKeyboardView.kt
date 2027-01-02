@@ -107,6 +107,7 @@ class DevKeyboardView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
 
     private var layer: Layer = Layer.SHELL
+    private var dialpadMode = false
     private var flatKeys: List<KeySpec> = KeyboardLayouts.shell.keys
     private var bounds = FloatArray(flatKeys.size * 4)
     private var geometryDirty = true
@@ -206,11 +207,33 @@ class DevKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Drops every pointer and returns to the Shell layer (IME lifecycle reset). */
+    /**
+     * Switches between the large numeric dialpad (number/phone fields) and the
+     * normal QWERTY shell (including text password fields). Always refreshes
+     * geometry/cache and drops QWERTY pointer state so the previous layout
+     * cannot stay stuck when focus moves from a text field to a PIN field.
+     */
+    fun setDialpadMode(enabled: Boolean) {
+        val targetLayer = if (enabled) Layer.DIALPAD else Layer.SHELL
+        val changed = dialpadMode != enabled || layer != targetLayer
+        dialpadMode = enabled
+        if (!changed) return
+        resetTouchState()
+        layer = targetLayer
+        flatKeys = KeyboardLayouts.get(targetLayer).keys
+        if (bounds.size < flatKeys.size * 4) bounds = FloatArray(flatKeys.size * 4)
+        geometryDirty = true
+        cacheDirty = true
+        requestLayout()
+        invalidate()
+    }
+
+    /** Drops every pointer and returns to the active layout (IME lifecycle reset). */
     fun resetSession() {
         resetTouchState()
-        layer = Layer.SHELL
-        flatKeys = KeyboardLayouts.shell.keys
+        val targetLayer = if (dialpadMode) Layer.DIALPAD else Layer.SHELL
+        layer = targetLayer
+        flatKeys = KeyboardLayouts.get(targetLayer).keys
         if (bounds.size < flatKeys.size * 4) bounds = FloatArray(flatKeys.size * 4)
         geometryDirty = true
         cacheDirty = true
